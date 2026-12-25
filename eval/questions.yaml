@@ -1,0 +1,82 @@
+# Questions in everyday words, written from the lists of files before the search
+# was tried. A result is right if it is one of the files.
+- q: "where is the credit card checked before a payment"
+  want: ["paymentservice/charge.js", "payment/charge.js"]
+- q: "which code invents the tracking number of a parcel"
+  want: ["shippingservice/tracker.go"]
+- q: "how do we turn an amount of money into another currency"
+  want: ["currencyservice/server.js", "currency/src/server.cpp"]
+- q: "which code picks other products that a customer could like"
+  want: ["recommendation_server.py", "recommendation/RecommendationService.java"]
+- q: "where are the contents of the basket written to redis"
+  want: ["RedisCartStore.cs", "ValkeyCartStore.cs", "cart/server.js"]
+- q: "sending the mail that confirms an order"
+  want: ["email_server.py", "email_server.rb"]
+- q: "where are advertisements chosen at random"
+  want: ["AdService.java"]
+- q: "loading the list of products from a file or a database"
+  want: ["productcatalogservice/catalog_loader.go", "product-catalog/main.go"]
+- q: "how is the total of an order put together from items and shipping"
+  want: ["checkoutservice/main.go", "checkout/main.go", "frontend/handlers.go"]
+- q: "reading orders from kafka and saving them"
+  want: ["accounting/Consumer.cs", "accounting/Entities.cs"]
+- q: "slowing down the ad service on purpose with garbage collection"
+  want: ["GarbageCollectionTrigger.java"]
+- q: "what does the gateway answer when the chat is not available"
+  want: ["FallbackController.java"]
+- q: "joining the visits with the pets of an owner in the gateway"
+  want: ["ApiGatewayController.java"]
+- q: "where can the assistant add a new pet to an owner"
+  want: ["PetclinicTools.java", "AIDataProvider.java"]
+- q: "putting the list of vets into the vector store"
+  want: ["VectorStoreController.java"]
+- q: "saving a new visit of a pet to the clinic"
+  want: ["VisitResource.java"]
+- q: "which code reads all vets and caches them"
+  want: ["VetResource.java", "CacheConfig.java"]
+- q: "fetching exchange rates from another website"
+  want: ["ExchangeRatesService.java", "ExchangeRatesClient.java"]
+- q: "how often does a user get the backup mail"
+  want: ["Frequency.java", "NotificationServiceImpl.java", "RecipientServiceImpl.java", "FrequencyReaderConverter.java"]
+- q: "daily statistics of incomes and expenses are calculated here"
+  want: ["StatisticsServiceImpl.java"]
+- q: "creating a user with a hashed password"
+  want: ["UserServiceImpl.java", "userservice/userservice.py", "userservice.py"]
+- q: "mail with an attachment"
+  want: ["EmailServiceImpl.java"]
+- q: "does the sender have enough money for the transfer"
+  want: ["LedgerWriterController.java", "LedgerMonolithController.java"]
+- q: "rules for a valid transaction such as account numbers and amount"
+  want: ["TransactionValidator.java"]
+- q: "cache for the balance of an account"
+  want: ["BalanceCache.java", "BalanceReaderController.java", "LedgerReaderCache.java"]
+- q: "adding a contact with account and routing number"
+  want: ["contacts/contacts.py", "contacts/db.py"]
+- q: "background thread that waits for new transactions in the ledger"
+  want: ["LedgerReader.java"]
+- q: "checking the signature of the token"
+  want: ["JWTVerifierGenerator.java", "frontend/frontend.py", "contacts/contacts.py"]
+- q: "distance between two cities for the shipping cost"
+  want: ["Calculator.java", "shipping/Controller.java"]
+- q: "sending the order to rabbitmq after paying"
+  want: ["payment/payment.py", "payment/rabbitmq.py"]
+- q: "rating of a product with stars"
+  want: ["RatingsApiController.php", "ratings/html/src/Controller/RatingsApiController.php", "web/static/js/controller.js", "RatingsService.php"]
+- q: "writing a product description with a language model"
+  want: ["description_generator.py"]
+- q: "making a picture of a product"
+  want: ["image_generator.py"]
+- q: "taking orders from the queue and storing them in mongodb"
+  want: ["makeline-service/orderqueue.go", "makeline-service/mongodb.go", "makeline-service/main.go"]
+- q: "page where the shop owner edits a product"
+  want: ["ProductFormView.vue"]
+- q: "break a service on purpose to test failures"
+  want: ["ChaosController.java", "chaos.controller.ts", "chaos.service.ts", "chaos.go", "ChaosService.java"]
+- q: "merging the cart of a guest into the cart of a customer"
+  want: ["CartsController.java", "DynamoDBCartService.java", "InMemoryCartService.java", "CartService.java", "MongoCartService.java"]
+- q: "keeping the checkout session in redis"
+  want: ["RedisCheckoutRepository.ts"]
+- q: "shipping options and their prices during checkout"
+  want: ["MockShippingService.ts", "checkout.service.ts", "IShippingService.ts"]
+- q: "looking for products by a word"
+  want: ["search", "catalogue/server.js", "catalog/repository/repository.go", "catalog/controller/controller.go", "productcatalogservice/product_catalog.go", "productcatalogservice/server.go"]
