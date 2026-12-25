@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>code-rag</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<header>
+  <h1>code-rag</h1>
+  <form id="ask">
+    <select id="mode" aria-label="What to do">
+      <option value="impact">What breaks if I change</option>
+      <option value="search">Find code about</option>
+    </select>
+    <input id="q" autocomplete="off" spellcheck="false" autofocus aria-label="Endpoint, topic, function or question" placeholder="GET /orders/{id}, a topic or a function">
+    <button>Go</button>
+  </form>
+</header>
+<main>
+  <p id="note" role="status"></p>
+  <section id="answer"></section>
+  <section id="overview" hidden>
+    <h2>Services</h2>
+    <p class="hint">An arrow goes from a service to the one it depends on. Select a service to see its links.</p>
+    <div id="map"></div>
+    <div id="links"></div>
+    <details><summary id="lostTitle"></summary><ul id="lost"></ul></details>
+    <details><summary id="unusedTitle"></summary><ul id="unused"></ul></details>
+  </section>
+</main>
+<dialog id="file"><form method="dialog"><strong id="fileName"></strong><button>Close</button></form><pre id="code"></pre></dialog>
+<dialog id="login"><form id="loginForm"><label for="token">Token</label><input id="token" type="password" autocomplete="off"><button>Open</button></form></dialog>
+<script src="app.js"></script>
+</html>

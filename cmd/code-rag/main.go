@@ -8,18 +8,26 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/b2pacific/code-rag/internal/contract"
 	"github.com/b2pacific/code-rag/internal/embed"
 	"github.com/b2pacific/code-rag/internal/index"
 	"github.com/b2pacific/code-rag/internal/query"
+	"github.com/b2pacific/code-rag/internal/server"
 	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/code-rag/internal/tools"
 )
 
 const usage = `code-rag shows how the code of many repositories hangs together.
@@ -34,10 +42,14 @@ const usage = `code-rag shows how the code of many repositories hangs together.
   code-rag map                 which service depends on which
   code-rag lost                calls for which no endpoint was found
 
+  code-rag serve               a web page, a JSON API and MCP on ADDR
+  code-rag mcp                 MCP on standard input and output, for one agent
+
 Flags stand before the arguments: -repo NAME for one repository, -json for
 programs, -n for the number of results.
 
-Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, RULES_DIR
+Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, RULES_DIR, ADDR,
+TOKENS_FILE
 `
 
 func main() {
@@ -56,7 +68,7 @@ func env(name, other string) string {
 	return other
 }
 
-func run(ctx context.Context, args []string, _ io.Reader, out, log io.Writer) error {
+func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) error {
 	if len(args) == 0 || slices.Contains([]string{"help", "-h", "--help"}, args[0]) {
 		_, err := io.WriteString(out, usage)
 		return err
@@ -79,7 +91,7 @@ func run(ctx context.Context, args []string, _ io.Reader, out, log io.Writer) er
 		}
 		return nil
 	}
-	commands := []string{"index", "repos", "remove", "search", "impact", "map", "lost"}
+	commands := []string{"index", "repos", "remove", "search", "impact", "map", "lost", "serve", "mcp"}
 	if !slices.Contains(commands, args[0]) {
 		return fmt.Errorf("there is no command %q; see code-rag help", args[0])
 	}
@@ -105,6 +117,14 @@ func run(ctx context.Context, args []string, _ io.Reader, out, log io.Writer) er
 	}
 
 	switch args[0] {
+	case "serve":
+		return serve(ctx, q, log)
+	case "mcp":
+		err := tools.New(q, version()).Run(ctx, &mcp.IOTransport{Reader: io.NopCloser(in), Writer: nopWriter{out}})
+		if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
 	case "index":
 		if err := need(1, "a folder"); err != nil {
 			return err
@@ -207,4 +227,42 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 		fmt.Fprintf(log, "embedding stopped: %v\nSearch uses words only for the rest. Run index again to go on.\n", err)
 	}
 	return nil
+}
+
+type nopWriter struct{ io.Writer }
+
+func (nopWriter) Close() error { return nil }
+
+func version() string {
+	if b, ok := debug.ReadBuildInfo(); ok && b.Main.Version != "" {
+		return b.Main.Version
+	}
+	return "dev"
+}
+
+func serve(ctx context.Context, q query.Reader, out io.Writer) error {
+	log := slog.New(slog.NewTextHandler(out, nil))
+	access, err := server.LoadAccess(os.Getenv("TOKENS_FILE"))
+	if err != nil {
+		return err
+	}
+	addr := env("ADDR", "127.0.0.1:8080")
+	if err := server.Check(addr, access); err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Addr: addr, Handler: server.New(q, access, version(), log),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute,
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.ListenAndServe() }()
+	log.Info("listening", "address", "http://"+addr, "tokens", len(access))
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(stop)
 }
