@@ -1,0 +1,94 @@
+CREATE TABLE repo (
+  id         bigserial PRIMARY KEY,
+  name       text NOT NULL UNIQUE,
+  root       text NOT NULL,             -- the folder on this computer
+  version    text NOT NULL DEFAULT '',  -- of the program that read it
+  indexed_at timestamptz
+);
+
+CREATE TABLE file (
+  id      bigserial PRIMARY KEY,
+  repo_id bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
+  path    text NOT NULL,
+  hash    text NOT NULL,
+  lang    text NOT NULL,
+  service text NOT NULL,                -- the program that the file is a part of
+  test    boolean NOT NULL,
+  UNIQUE (repo_id, path)
+);
+
+CREATE TABLE symbol (
+  id         bigserial PRIMARY KEY,
+  file_id    bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  repo_id    bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
+  kind       text NOT NULL,
+  name       text NOT NULL,
+  full_name  text NOT NULL,
+  signature  text NOT NULL,
+  start_line int NOT NULL,
+  end_line   int NOT NULL
+);
+CREATE INDEX symbol_file ON symbol (file_id);
+CREATE INDEX symbol_name ON symbol (repo_id, name);
+CREATE INDEX symbol_lower ON symbol (lower(name));
+
+-- A call of a function in the same repository, by its name.
+CREATE TABLE call (
+  file_id   bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  symbol_id bigint NOT NULL REFERENCES symbol ON DELETE CASCADE,
+  name      text NOT NULL,
+  receiver  text NOT NULL,
+  line      int NOT NULL
+);
+CREATE INDEX call_name ON call (name);
+CREATE INDEX call_symbol ON call (symbol_id);
+CREATE INDEX call_file ON call (file_id);
+
+-- A place that has a role in a contract between programs. Places are not joined
+-- here, so repositories can come in any order.
+CREATE TABLE link (
+  id        bigserial PRIMARY KEY,
+  file_id   bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  repo_id   bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
+  symbol_id bigint REFERENCES symbol ON DELETE SET NULL,
+  symbol    text NOT NULL,
+  kind      text NOT NULL,
+  role      text NOT NULL,
+  key       text NOT NULL,
+  method    text NOT NULL,
+  path      text NOT NULL,
+  host      text NOT NULL,
+  open      boolean NOT NULL,
+  target    text NOT NULL,
+  line      int NOT NULL,
+  rule      text NOT NULL
+);
+CREATE INDEX link_file ON link (file_id);
+CREATE INDEX link_repo ON link (repo_id);
+
+CREATE TABLE chunk (
+  id         bigserial PRIMARY KEY,
+  file_id    bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  repo_id    bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
+  symbol_id  bigint REFERENCES symbol ON DELETE SET NULL,
+  title      text NOT NULL,
+  start_line int NOT NULL,
+  end_line   int NOT NULL,
+  text       text NOT NULL,
+  hash       text NOT NULL,             -- of what a model gets to see
+  embed      boolean NOT NULL,          -- false for noise
+  words      tsvector NOT NULL
+);
+CREATE INDEX chunk_file ON chunk (file_id);
+CREATE INDEX chunk_repo ON chunk (repo_id);
+CREATE INDEX chunk_hash ON chunk (hash);
+CREATE INDEX chunk_words ON chunk USING gin (words);
+
+-- Vectors have their own table: the same text is embedded once, also after it
+-- was moved or a repository was removed and added again.
+CREATE TABLE vector (
+  model  text NOT NULL,
+  hash   text NOT NULL,
+  vector halfvec NOT NULL,
+  PRIMARY KEY (model, hash)
+);
