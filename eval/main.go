@@ -32,7 +32,8 @@ var questionsYAML []byte
 
 type project struct {
 	URL, Commit, Source string
-	Seen                bool
+	First               *int
+	Last                bool
 	Links, Unread       map[string][]string
 }
 
@@ -69,10 +70,10 @@ func run(ctx context.Context, dir, models string) error {
 		return err
 	}
 
-	fmt.Println("| Project | Links between services | Found | With languages that are not read | Not in the list |")
-	fmt.Println("|---|---|---|---|---|")
+	fmt.Println("| Project | Links between services | Found | On the first run | With languages that are not read | Not in the list |")
+	fmt.Println("|---|---|---|---|---|---|")
 	var notes []string
-	var sums [2][5]int // seen or not: links, found, all links, found of these, extra
+	var sums [2][5]int // led to changes or came last: links, found, all links, found of these, extra
 	var names []string
 	for _, p := range projects {
 		name := path.Base(p.URL)
@@ -93,7 +94,7 @@ func run(ctx context.Context, dir, models string) error {
 		}
 		has := map[string]bool{}
 		for _, e := range g.Services() {
-			has[e.From+" → "+e.To] = true
+			has[e.From+" → "+e.To] = true // one project at a time, so names are enough
 		}
 		var n [5]int
 		var missed []string
@@ -132,17 +133,20 @@ func run(ctx context.Context, dir, models string) error {
 			slices.Sort(extra)
 			notes = append(notes, fmt.Sprintf("- %s, not in the list: %s", name, strings.Join(extra, ", ")))
 		}
-		group, mark := 1, ""
-		if p.Seen {
-			group, mark = 0, " (seen)"
+		group, first := 0, "was used while writing"
+		switch {
+		case p.Last:
+			group, first = 1, "this is it"
+		case p.First != nil:
+			first = fmt.Sprint(*p.First)
 		}
 		for i := range n {
 			sums[group][i] += n[i]
 		}
-		row(name+mark, n)
+		row(name, n, first)
 	}
-	row("**All that were seen**", sums[0])
-	row("**All that were not**", sums[1])
+	row("**All that led to changes**", sums[0], "")
+	row("**All that came last**", sums[1], "")
 	fmt.Println()
 	fmt.Println(strings.Join(notes, "\n"))
 
@@ -201,8 +205,8 @@ func run(ctx context.Context, dir, models string) error {
 	return nil
 }
 
-func row(name string, n [5]int) {
-	fmt.Printf("| %s | %d | %d | %d of %d | %d |\n", name, n[0], n[1], n[3], n[2], n[4])
+func row(name string, n [5]int, first string) {
+	fmt.Printf("| %s | %d | %d | %s | %d of %d | %d |\n", name, n[0], n[1], first, n[3], n[2], n[4])
 }
 
 // fetch gets exactly the commit that was looked at.

@@ -4,11 +4,13 @@
 # "unread" marks links where one side is in a language that code-rag does not
 # read. They count as missed in the strict number.
 #
-# "seen" projects were used to find mistakes in code-rag. The others are the fair
-# test: nothing was changed after their first measurement.
+# "first" is the number of links that were found when a project was measured for
+# the first time, with the code of that day. Mistakes that this showed were then
+# corrected. Projects with "last: true" came at the end: nothing was changed
+# after they were measured, so they say most about code that is new to code-rag.
+# The first two projects were there while code-rag was written.
 - url: https://github.com/GoogleCloudPlatform/microservices-demo
   commit: 097f332bca595d1fa12c1550cf993467bbf5dab3
-  seen: true
   source: kubernetes-manifests/*.yaml, *_SERVICE_ADDR
   links:
     frontend: [productcatalogservice, currencyservice, cartservice, recommendationservice, shippingservice, checkoutservice, adservice, shoppingassistantservice]
@@ -17,14 +19,13 @@
     loadgenerator: [frontend]
 - url: https://github.com/spring-petclinic/spring-petclinic-microservices
   commit: 17339b57a3ee6da6aec5eb784b3e2f71c42b5c2f
-  seen: true
   source: routes of the gateway in application.yml, and the diagram in the README
   links:
     spring-petclinic-api-gateway: [spring-petclinic-customers-service, spring-petclinic-visits-service, spring-petclinic-vets-service, spring-petclinic-genai-service]
     spring-petclinic-genai-service: [spring-petclinic-customers-service, spring-petclinic-vets-service]
 - url: https://github.com/open-telemetry/opentelemetry-demo
   commit: 312df1f4dd3e8e32800bf1be195d85057e0daf20
-  seen: true
+  first: 1
   source: compose.yaml, *_ADDR, and the diagram of the project for Kafka
   links:
     checkout: [cart, payment, product-catalog]
@@ -40,7 +41,7 @@
     fraud-detection: [checkout]
 - url: https://github.com/aws-containers/retail-store-sample-app
   commit: d7a380b843e0759e58754f74188ea18252a51415
-  seen: true
+  first: 0
   source: charts and compose files, RETAIL_*_ENDPOINTS_*
   links:
     ui: [catalog, cart, checkout, orders]
@@ -48,7 +49,7 @@
     load-generator: [ui]
 - url: https://github.com/sqshq/piggymetrics
   commit: 6bb2cf9ddbca980b664d3edbb6ff775d75369278
-  seen: true
+  first: 4
   source: config/src/main/resources/shared/*.yml, and the names of the Feign clients
   links:
     gateway: [auth-service, account-service, statistics-service, notification-service]
@@ -57,7 +58,7 @@
     statistics-service: [auth-service]
 - url: https://github.com/Azure-Samples/aks-store-demo
   commit: 1d61b202d1e6dc9a78389c15e4bb9d529e5499d3
-  seen: true
+  first: 2
   source: docker-compose.yml and the nginx.conf of the two shops
   links:
     store-front: [order-service]
@@ -71,6 +72,7 @@
     virtual-worker: [makeline-service]
 - url: https://github.com/instana/robot-shop
   commit: 55292e2199f2fb00a165b1f7d3045fe7f8922038
+  first: 8
   source: docker-compose.yaml, web/default.conf.template and the *_HOST variables
   links:
     web: [catalogue, user, cart, shipping, payment]
@@ -84,6 +86,7 @@
     ratings: [catalogue]
 - url: https://github.com/GoogleCloudPlatform/bank-of-anthos
   commit: f9ae0bf6e63dec647fda4fc8ea0d1e28d3c9bf99
+  first: 1
   source: kubernetes-manifests/config.yaml, *_API_ADDR
   links:
     frontend: [ledgerwriter, balancereader, transactionhistory, contacts, userservice]
@@ -91,7 +94,34 @@
     loadgenerator: [frontend]
 - url: https://github.com/ewolff/microservice
   commit: a2aed7d66ce4bc5158cfbe47cb3502079847cce4
+  first: 0
   source: README and docker-compose.yml
   links:
     microservice-demo-order: [microservice-demo-customer, microservice-demo-catalog]
     microservice-demo-zuul-server: [microservice-demo-customer, microservice-demo-catalog, microservice-demo-order]
+- url: https://github.com/dotnet/eShop
+  commit: f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
+  last: true
+  source: src/eShop.AppHost/Program.cs, WithReference and the addresses of Identity.API
+  links:
+    WebApp: [Basket.API, Catalog.API, Ordering.API, Identity.API]
+    WebhookClient: [Webhooks.API, Identity.API]
+    Basket.API: [Identity.API]
+    Ordering.API: [Identity.API]
+    Webhooks.API: [Identity.API]
+- url: https://github.com/piomin/sample-spring-microservices-new
+  commit: dd3b6476dcf7fe6f9818f821dd83bc3efff02d9e
+  last: true
+  source: routes of the gateway, and the names of the Feign clients
+  links:
+    gateway-service: [employee-service, department-service, organization-service]
+    department-service: [employee-service]
+    organization-service: [department-service, employee-service]
+- url: https://github.com/elgris/microservice-app-example
+  commit: 4da4903f609f945c0c55a7fc983182b8564ffbfa
+  last: true
+  source: docker-compose.yaml, *_API_ADDRESS and REDIS_CHANNEL
+  links:
+    frontend: [auth-api, todos-api]
+    auth-api: [users-api]
+    log-message-processor: [todos-api]
