@@ -1,0 +1,22 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - unconvert
+  settings:
+    errcheck:
+      exclude-functions: [fmt.Fprintf, fmt.Fprintln, fmt.Fprint]
+    revive:
+      rules:
+        - name: exported
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, errcheck, gosec, noctx]
+formatters:
+  enable: [gofmt, goimports]

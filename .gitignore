@@ -1,0 +1,7 @@
+/bin/
+/.idea/
+/.claude/
+/data/
+__pycache__/
+.venv/
+*.log
