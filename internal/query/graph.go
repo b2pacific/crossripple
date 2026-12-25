@@ -1,0 +1,564 @@
+package query
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/b2pacific/code-rag/internal/contract"
+	"github.com/b2pacific/code-rag/internal/store"
+)
+
+// A Place is a line of code.
+type Place struct {
+	Repo    string `json:"repo"`
+	Service string `json:"service"`
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Symbol  string `json:"symbol,omitempty"`
+	Test    bool   `json:"test,omitempty"`
+	symbol  int64
+}
+
+// A Link is a place with its role in a contract.
+type Link struct {
+	Place
+	Kind string `json:"kind"`
+	Role string `json:"role"`
+	Key  string `json:"key"`
+	Host string `json:"host,omitempty"`
+	Rule string `json:"rule"`
+	c    contract.Link
+}
+
+// A Match joins a use of a contract with a provider of it.
+type Match struct {
+	Use      *Link   `json:"use"`
+	Provider *Link   `json:"provider"`
+	Sure     float64 `json:"sure"` // from 0 to 1
+	Why      string  `json:"why"`
+}
+
+// A Graph is how the programs depend on each other.
+type Graph struct {
+	Links   []*Link
+	Matches []Match
+	// Outside are the uses that go to an address outside of the index.
+	Outside []*Link
+	// Lost are the uses for which no provider was found.
+	Lost []*Link
+	// Unused are the providers without a use.
+	Unused []*Link
+
+	uses      map[*Link][]Match // of a provider
+	providers map[*Link][]Match // of a use
+	bySymbol  map[int64][]*Link
+}
+
+// Graph joins all links that the reader may see.
+func (q Reader) Graph(ctx context.Context) (*Graph, error) {
+	rows, err := q.Store.Query(ctx, `SELECT r.name, f.service, f.path, l.line, coalesce(s.full_name, l.symbol), f.test, coalesce(l.symbol_id, 0),
+		l.kind, l.role, l.key, l.method, l.path, l.host, l.open, l.target, l.rule
+		FROM link l JOIN file f ON f.id = l.file_id JOIN repo r ON r.id = l.repo_id LEFT JOIN symbol s ON s.id = l.symbol_id
+		WHERE $1::text[] IS NULL OR r.name = ANY($1) ORDER BY r.name, f.path, l.line, l.id`, q.Repos)
+	if err != nil {
+		return nil, err
+	}
+	g := &Graph{uses: map[*Link][]Match{}, providers: map[*Link][]Match{}, bySymbol: map[int64][]*Link{}}
+	g.Links, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Link, error) {
+		l := &Link{}
+		err := r.Scan(&l.Repo, &l.Service, &l.Path, &l.Line, &l.Symbol, &l.Test, &l.symbol, &l.Kind, &l.Role, &l.Key, &l.c.Method, &l.c.Path, &l.Host, &l.c.Open, &l.c.To, &l.Rule)
+		l.c.Kind, l.c.Role, l.c.Key, l.c.Host = l.Kind, contract.Role(l.Role), l.Key, l.Host
+		return l, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := q.methods(ctx, g); err != nil {
+		return nil, err
+	}
+	g.join()
+	return g, nil
+}
+
+// methods finds the functions behind the gRPC servers that are only known as a
+// whole.
+func (q Reader) methods(ctx context.Context, g *Graph) error {
+	wanted := map[string][]string{}
+	for _, l := range g.Links {
+		if service, m, ok := strings.Cut(l.Key, "/"); ok && l.Kind == contract.GRPC && m != "*" && !slices.Contains(wanted[service], m) {
+			wanted[service] = append(wanted[service], m)
+		}
+	}
+	for _, l := range slices.Clone(g.Links) {
+		service, ok := strings.CutSuffix(l.Key, "/*")
+		if l.Kind != contract.GRPC || !ok || len(wanted[service]) == 0 {
+			continue
+		}
+		var low []string
+		for _, m := range wanted[service] {
+			low = append(low, strings.ToLower(m))
+		}
+		rows, err := q.Store.Query(ctx, `SELECT s.id, s.name, s.full_name, f.path, s.start_line FROM symbol s JOIN file f ON f.id = s.file_id JOIN repo r ON r.id = f.repo_id
+			WHERE r.name = $1 AND f.service = $2 AND NOT f.test AND s.kind <> 'class' AND lower(s.name) = ANY($3) ORDER BY s.id`, l.Repo, l.Service, low)
+		if err != nil {
+			return err
+		}
+		var id int64
+		var name, full, path string
+		var line int
+		_, err = pgx.ForEachRow(rows, []any{&id, &name, &full, &path, &line}, func() error {
+			x := *l
+			x.symbol, x.Symbol, x.Path, x.Line = id, full, path, line
+			x.Key = service + "/" + strings.ToUpper(name[:1]) + name[1:]
+			x.c.Key = x.Key
+			if !slices.ContainsFunc(g.Links, func(o *Link) bool { return o.Role == l.Role && o.symbol == id }) {
+				g.Links = append(g.Links, &x)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func plain(s string) string {
+	s = strings.ToLower(s)
+	s, _, _ = strings.Cut(s, ".")
+	s = strings.NewReplacer("-", "", "_", "").Replace(s)
+	for _, end := range []string{"service", "svc", "api", "server", "backend"} {
+		if t := strings.TrimSuffix(s, end); t != "" {
+			s = t
+		}
+	}
+	return s
+}
+
+func (g *Graph) join() {
+	services := map[string]bool{}
+	// A provider can only fit if the last part of its path does.
+	byEnd := map[string][]*Link{}
+	var routes []*Link
+	end := func(l contract.Link) string {
+		if l.Kind == contract.HTTP {
+			return l.Kind + l.Path[strings.LastIndexByte(l.Path, '/')+1:]
+		}
+		s, _, _ := strings.Cut(l.Key, "/")
+		return l.Kind + s
+	}
+	for _, l := range g.Links {
+		services[plain(l.Service)] = true
+		services[plain(l.Repo)] = true
+		if l.symbol != 0 {
+			g.bySymbol[l.symbol] = append(g.bySymbol[l.symbol], l)
+		}
+		switch contract.Role(l.Role) {
+		case contract.Provides:
+			byEnd[end(l.c)] = append(byEnd[end(l.c)], l)
+		case contract.Routes:
+			routes = append(routes, l)
+		}
+	}
+	for _, u := range g.Links {
+		if u.Role != string(contract.Uses) {
+			continue
+		}
+		host := plain(u.Host)
+		if host == "localhost" || u.Host == "127" {
+			host = ""
+		}
+		if host != "" && !services[host] && strings.Contains(u.Host, ".") {
+			g.Outside = append(g.Outside, u)
+			continue
+		}
+		var found []Match
+		var loose []contract.Link
+		try := func(c contract.Link, most float64, how string) {
+			for _, k := range slices.Compact([]string{end(c), contract.HTTP + "{}"}) {
+				for _, p := range byEnd[k] {
+					sure, why := contract.Match(c, p.c)
+					if sure == 0 || p.Test && !u.Test {
+						continue
+					}
+					found = append(found, Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how})
+				}
+			}
+		}
+		try(u.c, 1, "")
+		// "/pets" + rest: the rest can be nothing, a query or one more part.
+		if short, ok := strings.CutSuffix(u.c.Path, "{}"); ok && !strings.HasSuffix(short, "/") {
+			for _, p := range []string{short, short + "/{}"} {
+				c := u.c
+				c.Path, c.Key = p, c.Method+" "+p
+				loose = append(loose, c)
+			}
+		}
+		for _, c := range loose {
+			try(c, 0.8, ", if the unknown end of the path is left out")
+		}
+		for _, r := range routes {
+			for _, c := range append([]contract.Link{u.c}, loose...) {
+				if c, ok := contract.Through(c, r.c); ok {
+					try(c, 0.95, " behind the gateway")
+				}
+			}
+		}
+		for i := range found {
+			m := &found[i]
+			switch p := m.Provider; {
+			case host != "" && (plain(p.Service) == host || plain(p.Repo) == host):
+				m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
+			case host != "" && services[host]:
+				m.Sure = 0 // it goes to another one
+			case host != "":
+				m.Sure *= 0.6
+			case p.Repo == u.Repo && p.Service == u.Service && u.Kind == contract.HTTP && !u.c.Open:
+				m.Sure *= 0.9 // possible, as a page can come with its server
+			}
+		}
+		found = slices.DeleteFunc(found, func(m Match) bool {
+			return strings.HasSuffix(m.Provider.Key, "/*") && slices.ContainsFunc(found, func(o Match) bool {
+				return !strings.HasSuffix(o.Provider.Key, "/*") && o.Provider.Repo == m.Provider.Repo && o.Provider.Service == m.Provider.Service
+			})
+		})
+		best := 0.0
+		for _, m := range found {
+			best = max(best, m.Sure)
+		}
+		found = slices.DeleteFunc(found, func(m Match) bool { return m.Sure < 0.4 || m.Sure < best-0.05 })
+		// More programs with the same endpoint: it can be any of them.
+		who := map[string]bool{}
+		for _, m := range found {
+			who[m.Provider.Repo+"/"+m.Provider.Service] = true
+		}
+		if len(who) > 1 && u.Kind != contract.Topic {
+			for i := range found {
+				found[i].Sure /= float64(len(who))
+				found[i].Why += fmt.Sprintf(", but %d services have it", len(who))
+			}
+		}
+		if len(found) == 0 {
+			g.Lost = append(g.Lost, u)
+		}
+		for _, m := range found {
+			g.Matches = append(g.Matches, m)
+			g.uses[m.Provider] = append(g.uses[m.Provider], m)
+			g.providers[u] = append(g.providers[u], m)
+		}
+	}
+	for _, l := range g.Links {
+		if l.Role == string(contract.Provides) && !l.Test && len(g.uses[l]) == 0 && !strings.HasSuffix(l.Key, "/*") {
+			g.Unused = append(g.Unused, l)
+		}
+	}
+}
+
+// An Edge says that one program depends on another.
+type Edge struct {
+	From string   `json:"from"`
+	To   string   `json:"to"`
+	Kind string   `json:"kind"`
+	Keys []string `json:"keys"`
+	Sure float64  `json:"sure"`
+}
+
+// Services joins the matches of each two programs.
+func (g *Graph) Services() []Edge {
+	at := map[[3]string]*Edge{}
+	for _, m := range g.Matches {
+		if m.Use.Test || m.Use.Service == m.Provider.Service && m.Use.Repo == m.Provider.Repo {
+			continue
+		}
+		k := [3]string{m.Use.Service, m.Provider.Service, m.Use.Kind}
+		e := at[k]
+		if e == nil {
+			e = &Edge{From: k[0], To: k[1], Kind: k[2]}
+			at[k] = e
+		}
+		if key := m.Provider.Key; !slices.Contains(e.Keys, key) {
+			e.Keys = append(e.Keys, key)
+		}
+		e.Sure = max(e.Sure, m.Sure)
+	}
+	out := make([]Edge, 0, len(at))
+	for _, e := range at {
+		slices.Sort(e.Keys)
+		out = append(out, *e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].From+"\x00"+out[i].To+out[i].Kind < out[j].From+"\x00"+out[j].To+out[j].Kind
+	})
+	return out
+}
+
+// Find returns the links whose key fits to what someone typed, such as
+// "/orders/42", "GET /orders/{id}", "GetCart" or "order-paid".
+func (g *Graph) Find(text string) []*Link {
+	text = strings.TrimSpace(text)
+	method, rest, ok := strings.Cut(text, " ")
+	if !ok || contract.Method(method) == "ANY" && !strings.EqualFold(method, "ANY") {
+		method, rest = "ANY", text
+	}
+	want := contract.Link{Kind: contract.HTTP, Method: contract.Method(method)}
+	path, _, _, good := contract.Path(rest)
+	want.Path = path
+	var out []*Link
+	for _, l := range g.Links {
+		if l.Kind == contract.HTTP {
+			if !good || !strings.Contains(rest, "/") {
+				continue
+			}
+			a, _ := contract.Match(want, l.c)
+			b, _ := contract.Match(l.c, want)
+			if max(a, b) >= 0.9 || path == "/" && l.c.Path == "/" {
+				out = append(out, l)
+			}
+			continue
+		}
+		_, last, _ := strings.Cut(l.Key, "/")
+		if strings.EqualFold(l.Key, text) || last != "" && strings.EqualFold(last, text) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// A Step is a place that can break, and why.
+type Step struct {
+	Place
+	// From is the number of the step that this one depends on, or -1.
+	From int `json:"from"`
+	// Via is the contract, or "" for a call in the same program.
+	Via  string  `json:"via,omitempty"`
+	Why  string  `json:"why"`
+	Sure float64 `json:"sure"`
+	// Depth is the number of steps from the change.
+	Depth int `json:"depth"`
+}
+
+// An Impact is what a change can break. The first steps are the change.
+type Impact struct {
+	Steps []Step `json:"steps"`
+	// Services are the other programs that can break.
+	Services []string `json:"services"`
+	Cut      bool     `json:"cut,omitempty"` // there is more
+}
+
+const most = 300
+
+// Impact follows everything that depends on a function or on a contract.
+func (q Reader) Impact(ctx context.Context, repo, what string) (*Impact, error) {
+	g, err := q.Graph(ctx)
+	if err != nil {
+		return nil, err
+	}
+	im := &Impact{Steps: []Step{}, Services: []string{}}
+	seen := map[string]bool{}
+	add := func(s Step) {
+		key := fmt.Sprint(s.Repo, s.Path, s.symbol)
+		if s.symbol == 0 {
+			key += fmt.Sprint(":", s.Line)
+		}
+		if seen[key] {
+			return
+		}
+		if len(im.Steps) >= most {
+			im.Cut = true
+			return
+		}
+		seen[key] = true
+		im.Steps = append(im.Steps, s)
+	}
+	var roots []*Link
+	for _, l := range g.Find(what) {
+		if l.Role == string(contract.Provides) && !l.Test && (repo == "" || l.Repo == repo) && !strings.HasSuffix(l.Key, "/*") {
+			roots = append(roots, l)
+		}
+	}
+	for _, l := range roots {
+		add(Step{Place: l.Place, From: -1, Via: l.Key, Why: "provides " + l.Key, Sure: 1})
+	}
+	contractOnly := len(roots) > 0
+	if len(roots) == 0 {
+		found, err := q.Symbols(ctx, repo, what)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range found {
+			add(Step{Place: s.Place, From: -1, Why: "the change", Sure: 1})
+		}
+	}
+	if len(im.Steps) == 0 {
+		return nil, fmt.Errorf("%q: %w", what, store.ErrNotFound)
+	}
+	for i := 0; i < len(im.Steps); i++ {
+		s := im.Steps[i]
+		if s.Depth >= 8 || s.Sure < 0.2 {
+			continue
+		}
+		links := g.bySymbol[s.symbol]
+		if s.symbol == 0 || s.Depth == 0 && contractOnly {
+			links = slices.DeleteFunc(slices.Clone(roots), func(l *Link) bool { return l.Place != s.Place })
+		}
+		for _, l := range links {
+			for _, m := range g.uses[l] {
+				if !m.Use.Test {
+					add(Step{Place: m.Use.Place, From: i, Via: l.Key, Why: m.Why, Sure: s.Sure * m.Sure, Depth: s.Depth + 1})
+				}
+			}
+		}
+		if s.symbol == 0 || s.Depth == 0 && contractOnly {
+			continue // the endpoint changes, not the function
+		}
+		callers, err := q.callers(ctx, s.Place)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range callers {
+			add(Step{Place: c.Place, From: i, Why: c.why, Sure: s.Sure * c.sure, Depth: s.Depth + 1})
+		}
+	}
+	start := map[string]bool{}
+	for _, s := range im.Steps {
+		if s.Depth == 0 {
+			start[s.Service] = true
+		} else if !start[s.Service] && !slices.Contains(im.Services, s.Service) {
+			im.Services = append(im.Services, s.Service)
+		}
+	}
+	return im, nil
+}
+
+// Write prints the steps as a tree for people.
+func (im *Impact) Write(out io.Writer) {
+	children := map[int][]int{}
+	for i, s := range im.Steps {
+		children[s.From] = append(children[s.From], i)
+	}
+	var walk func(i, depth int)
+	walk = func(i, depth int) {
+		s := im.Steps[i]
+		sure := ""
+		if s.Sure < 0.995 {
+			sure = fmt.Sprintf(" (%.0f%% sure)", 100*s.Sure)
+		}
+		why := s.Why
+		if s.Via != "" && s.From >= 0 {
+			why = "uses " + s.Via
+		}
+		fmt.Fprintf(out, "%s%s  %s/%s:%d  %s%s\n", strings.Repeat("  ", depth), s.Symbol, s.Repo, s.Path, s.Line, why, sure)
+		for _, c := range children[i] {
+			walk(c, depth+1)
+		}
+	}
+	for _, i := range children[-1] {
+		walk(i, 0)
+	}
+	if im.Cut {
+		fmt.Fprintln(out, "There is more, but the list is cut here.")
+	}
+	if len(im.Services) == 0 {
+		fmt.Fprintln(out, "\nNo other service was found that depends on it.")
+		return
+	}
+	fmt.Fprintf(out, "\nOther services that can break: %s\n", strings.Join(im.Services, ", "))
+}
+
+// A Symbol is a function or a class.
+type Symbol struct {
+	Place
+	Kind      string `json:"kind"`
+	Signature string `json:"signature"`
+	End       int    `json:"end"`
+}
+
+// Symbols finds functions and classes by their name, with or without the class.
+func (q Reader) Symbols(ctx context.Context, repo, name string) ([]Symbol, error) {
+	rows, err := q.Store.Query(ctx, `SELECT s.id, r.name, f.service, f.path, s.start_line, s.full_name, f.test, s.kind, s.signature, s.end_line
+		FROM symbol s JOIN file f ON f.id = s.file_id JOIN repo r ON r.id = s.repo_id
+		WHERE lower(s.name) = lower($1) AND ($2 = '' OR s.full_name = $2 OR s.full_name LIKE '%.' || $2) AND ($3 = '' OR r.name = $3) AND ($4::text[] IS NULL OR r.name = ANY($4))
+		ORDER BY s.name = $1 DESC, f.test, r.name, f.path, s.start_line LIMIT 50`, name[strings.LastIndexByte(name, '.')+1:], dotted(name), repo, q.Repos)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (s Symbol, err error) {
+		err = r.Scan(&s.symbol, &s.Repo, &s.Service, &s.Path, &s.Line, &s.Symbol, &s.Test, &s.Kind, &s.Signature, &s.End)
+		return s, err
+	})
+}
+
+func dotted(name string) string {
+	if strings.Contains(name, ".") {
+		return name
+	}
+	return ""
+}
+
+type caller struct {
+	Place
+	sure float64
+	why  string
+}
+
+// callers finds the functions of the same repository that call a function.
+// Only names are known, not types, so it says how sure each one is.
+func (q Reader) callers(ctx context.Context, p Place) ([]caller, error) {
+	rows, err := q.Store.Query(ctx, `WITH target AS (SELECT s.id, s.name, s.full_name, s.file_id, s.repo_id, s.kind FROM symbol s WHERE s.id = $1),
+		others AS (SELECT count(*) AS n FROM symbol s, target t WHERE s.repo_id = t.repo_id AND s.name = t.name AND s.id <> t.id AND s.kind = t.kind)
+		SELECT r.name, f.service, f.path, c.line, s.full_name, f.test, s.id, c.receiver, f.id = t.file_id, others.n, t.full_name, t.kind,
+			regexp_replace(f.path, '[^/]*$', '') = (SELECT regexp_replace(path, '[^/]*$', '') FROM file WHERE id = t.file_id)
+		FROM target t, others, call c JOIN symbol s ON s.id = c.symbol_id JOIN file f ON f.id = c.file_id JOIN repo r ON r.id = f.repo_id
+		WHERE c.name = t.name AND f.repo_id = t.repo_id AND s.id <> t.id AND NOT f.test ORDER BY f.path, c.line LIMIT 500`, p.symbol)
+	if err != nil {
+		return nil, err
+	}
+	var out []caller
+	var c caller
+	var receiver, full, kind string
+	var sameFile, sameFolder bool
+	var others int
+	_, err = pgx.ForEachRow(rows, []any{&c.Repo, &c.Service, &c.Path, &c.Line, &c.Symbol, &c.Test, &c.symbol, &receiver, &sameFile, &others, &full, &kind, &sameFolder}, func() error {
+		owner := ""
+		if i := strings.LastIndexByte(full, '.'); i >= 0 {
+			owner = full[:i]
+			owner = owner[strings.LastIndexByte(owner, '.')+1:]
+		}
+		last := strings.ToLower(strings.Trim(receiver[strings.LastIndexByte(receiver, '.')+1:], "_()"))
+		self := receiver == "" || last == "this" || last == "self" || last == "s" && sameFile
+		low := strings.ToLower(owner)
+		switch {
+		case self && sameFile:
+			c.sure, c.why = 1, "calls it"
+		case self && owner == "" && (sameFolder || others == 0):
+			c.sure, c.why = 0.95, "calls it"
+		case owner != "" && last != "" && (last == low || len(last) > 3 && (strings.Contains(low, last) || strings.Contains(last, low))):
+			c.sure, c.why = 0.9, "calls it on "+receiver
+		case others == 0 && !common[strings.ToLower(p.Symbol[strings.LastIndexByte(p.Symbol, '.')+1:])]:
+			c.sure, c.why = 0.7, "calls the only function with this name"
+		default:
+			return nil
+		}
+		if kind == "class" {
+			c.why = "makes one"
+		}
+		out = append(out, c)
+		return nil
+	})
+	return out, err
+}
+
+// common are names that also many libraries have.
+var common = map[string]bool{}
+
+func init() {
+	for w := range strings.FieldsSeq("get set add put post delete remove update create find save load open close read write run start stop init new main string len size clear apply call send parse format map filter foreach push pop next then catch log info error debug warn equals hashcode tostring handle execute process test") {
+		common[w] = true
+	}
+}
