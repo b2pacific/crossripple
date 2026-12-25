@@ -1,0 +1,108 @@
+# Handlers of HTTP requests. docs/rules.md explains the fields.
+id: spring
+languages: [java]
+needs: [org.springframework]
+without: [FeignClient]
+kind: http
+role: provides
+annotation: [GetMapping, PostMapping, PutMapping, DeleteMapping, PatchMapping, RequestMapping]
+receiver: ^$
+path: ["0", value, path]
+method: [name, method]
+default: ""
+class: [RequestMapping]
+---
+id: aspnet
+languages: [csharp]
+kind: http
+role: provides
+annotation: [HttpGet, HttpPost, HttpPut, HttpDelete, HttpPatch]
+path: ["0", template]
+method: [name]
+default: ""
+class: [Route]
+---
+id: aspnet-minimal
+languages: [csharp]
+kind: http
+role: provides
+call: [MapGet, MapPost, MapPut, MapDelete, MapPatch]
+path: ["0"]
+method: [name]
+group: [MapGroup]
+group_path: ["0"]
+handler: true
+---
+id: nestjs
+languages: [typescript, javascript]
+needs: ["@nestjs/common"]
+kind: http
+role: provides
+annotation: [Get, Post, Put, Delete, Patch]
+receiver: ^$
+path: ["0"]
+method: [name]
+default: ""
+class: [Controller]
+---
+id: python-routes
+languages: [python]
+needs: [fastapi, FastAPI, flask, Flask, starlette, sanic, APIRouter, Blueprint]
+kind: http
+role: provides
+annotation: [get, post, put, delete, patch]
+receiver: .
+path: ["0", path, rule]
+method: [name]
+group: [APIRouter, Blueprint]
+group_path: [prefix, url_prefix]
+---
+id: python-route
+languages: [python]
+needs: [flask, Flask, fastapi, FastAPI, sanic, bottle, APIRouter, Blueprint]
+kind: http
+role: provides
+annotation: [route, api_route]
+receiver: .
+path: ["0", rule, path]
+method: [methods, "=GET"]
+group: [APIRouter, Blueprint]
+group_path: [prefix, url_prefix]
+---
+id: go-http
+languages: [go]
+kind: http
+role: provides
+call: [HandleFunc, Handle]
+path: ["0"]
+method: [path]
+handler: true
+group: [PathPrefix, Subrouter, Route, Group]
+group_path: ["0"]
+---
+id: go-routers
+languages: [go]
+needs: [chi, gin, echo, fiber, httprouter]
+kind: http
+role: provides
+call: [GET, POST, PUT, DELETE, PATCH, Get, Post, Put, Delete, Patch]
+receiver: (?i)^(?:.*\.)?_?(r|e|g|app|api|v\d+|mux|\w*router|\w*group|\w*routes|engine|server|srv|public|private|admin)$|\)$
+path: ["0"]
+method: [name]
+handler: true
+group: [Group, Route]
+group_path: ["0"]
+---
+id: express
+languages: [javascript, typescript]
+needs: [express, fastify, koa, hono, restify, Router]
+kind: http
+role: provides
+call: [get, post, put, delete, patch]
+receiver: (?i)^(?:.*\.)?_?(app|router|server|api|routes?|\w+router|\w+routes|fastify)$|\.?route\(
+path: ["0"]
+method: [name]
+default: ""
+handler: true
+group: [route]
+group_path: ["0"]

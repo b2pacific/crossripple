@@ -1,0 +1,259 @@
+package contract
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/b2pacific/code-rag/internal/source"
+)
+
+func TestPath(t *testing.T) {
+	for in, want := range map[string]string{
+		"/orders/{id}/items/": "/orders/{}/items true",
+		"/orders/:id":         "/orders/{} true",
+		"/orders/<int:id>":    "/orders/{} true",
+		"/orders/$id/x":       "/orders/{}/x true",
+		"/orders/42?full=1":   "/orders/{} true",
+		"//orders//7f0c1f5e-1111-2222-3333-444455556666#x": "/orders/{} true",
+		"http://stock:8080/items/{}":                       "stock /items/{} true",
+		"https://{}/items":                                 "/items open true",
+		"{}/items":                                         "/items open true",
+		"{}items/{}":                                       "/items/{} open true",
+		"{}":                                               " open false",
+		"/{}/{}":                                           "/{}/{} false",
+		"/":                                                "/ true",
+		"/files/{$}":                                       "/files true",
+		"/123/456/checkout":                                "/{}/{}/checkout true",
+		"/orders/{}.json":                                  "/orders/{}.json true",
+	} {
+		path, host, open, ok := Path(in)
+		got := strings.TrimSpace(host + " " + path)
+		if host == "" {
+			got = path
+		}
+		if open {
+			got += " open"
+		}
+		got += fmt.Sprint(" ", ok)
+		if got != want {
+			t.Errorf("Path(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestMatch(t *testing.T) {
+	link := func(s string) Link {
+		open := strings.HasPrefix(s, "~")
+		m, p, _ := strings.Cut(strings.TrimPrefix(s, "~"), " ")
+		return Link{Kind: HTTP, Method: m, Path: p, Open: open}
+	}
+	for _, tc := range []struct {
+		use, provider string
+		want          float64
+	}{
+		{"GET /a/{}", "GET /a/{}", 1},
+		{"GET /a/new", "GET /a/{}", 1},
+		{"GET /a/{}", "GET /a/new", 0},
+		{"POST /a", "GET /a", 0},
+		{"ANY /a", "GET /a", 0.9},
+		{"GET /a", "ANY /a", 0.9},
+		{"GET /gate/a/{}", "GET /a/{}", 0.7},
+		{"GET /a/{}", "GET /v1/a/{}", 0},
+		{"~GET /a/{}", "GET /v1/a/{}", 0.6},
+		{"GET /x/{}", "GET /{}", 0},
+		{"GET /x/y", "GET /{}/{}", 0},
+		{"GET /", "GET /", 0.3},
+	} {
+		if got, _ := Match(link(tc.use), link(tc.provider)); got != tc.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", tc.use, tc.provider, got, tc.want)
+		}
+	}
+	if got, _ := Match(Link{Kind: GRPC, Key: "Cart/Get"}, Link{Kind: GRPC, Key: "Cart/*"}); got != 1 {
+		t.Error("a server that is known as a whole")
+	}
+}
+
+func links(ls []Link) string {
+	var out []string
+	for _, l := range ls {
+		s := fmt.Sprintf("%d %s %s", l.Line, l.Role, l.Key)
+		if l.Host != "" {
+			s += " @" + l.Host
+		}
+		if l.Open {
+			s += " open"
+		}
+		if l.To != "" {
+			s += " ->" + l.To
+		}
+		if l.Symbol != "" {
+			s += " in " + l.Symbol
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestExtract(t *testing.T) {
+	rules, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ path, src, want string }{
+		"spring": {"A.java", `import org.springframework.web.client.RestTemplate; import org.springframework.web.reactive.function.client.WebClient;
+@RestController
+@RequestMapping({"/orders", "/v2/orders"})
+class OrderController {
+  @GetMapping
+  List<Order> all() {}
+  @RequestMapping(path = "/{id}/cancel", method = {RequestMethod.POST, RequestMethod.PUT})
+  void cancel() {
+    restTemplate.exchange("http://stock/items/" + id, HttpMethod.DELETE, null, Void.class);
+    webClient.get().uri("http://users/users/{id}", id).retrieve();
+    kafkaTemplate.send(TOPIC, x);
+  }
+  @KafkaListener(topics = {"paid", "${topics.refunds}"})
+  void paid() {}
+  static final String TOPIC = "cancelled";
+}`, `9 uses DELETE /items/{} @stock in OrderController.cancel
+10 uses GET /users/{} @users in OrderController.cancel
+5 provides GET /orders in OrderController.all
+5 provides GET /v2/orders in OrderController.all
+7 provides POST /orders/{}/cancel in OrderController.cancel
+7 provides POST /v2/orders/{}/cancel in OrderController.cancel
+7 provides PUT /orders/{}/cancel in OrderController.cancel
+7 provides PUT /v2/orders/{}/cancel in OrderController.cancel
+13 uses paid in OrderController.paid
+11 provides cancelled in OrderController.cancel`},
+		"feign": {"A.java", `import org.springframework.cloud.openfeign.FeignClient;
+@FeignClient(name = "stock-service")
+interface Stock {
+  @GetMapping("/items/{id}")
+  Item item(String id);
+}`, `4 uses GET /items/{} @stock-service in Stock.item`},
+		"fastapi": {"a.py", `from fastapi import APIRouter
+router = APIRouter(prefix="/orders")
+@router.get("/{order_id}")
+async def show(order_id):
+    async with httpx.AsyncClient() as client:
+        r = await client.get(f"{STOCK_URL}/items/{order_id}")
+    producer.send("kafka", 1)
+    cache.get("a/b")
+@app.route("/health", methods=["GET", "POST"])
+def health(): requests.request("PATCH", "http://stock/items")
+`, `6 uses GET /items/{} open in show
+10 uses PATCH /items @stock in health
+3 provides GET /orders/{} in show
+9 provides GET /health in health
+9 provides POST /health in health
+7 provides kafka in show`},
+		"go": {"a.go", `package a
+import ("github.com/go-chi/chi/v5"; "net/http")
+func (s *S) routes() {
+	r := chi.NewRouter()
+	r.Route("/orders", func(r chi.Router) {
+		r.Get("/{id}", s.show)
+		r.With(auth).Post("/", wrap(s.create))
+	})
+	v1 := r.Group("/v1")
+	users := v1.Group("/users")
+	users.GET("/:id", s.user)
+	mux.HandleFunc("DELETE /files/{name...}", s.drop)
+	mux.Handle("/static/", files)
+}
+func (s *S) show() {
+	http.Get("http://stock/items")
+	http.NewRequestWithContext(ctx, http.MethodPut, s.base+"/items/"+id, nil)
+	m.Get("a/b")
+}`, `16 uses GET /items @stock in S.show
+17 uses PUT /items/{} open in S.show
+12 provides DELETE /files/{} in drop
+13 provides ANY /static in files
+6 provides GET /orders/{} in S.show
+7 provides POST /orders in create
+11 provides GET /v1/users/{} in user`},
+		"express": {"a.js", `const express = require('express');
+const router = express.Router();
+router.route('/orders/:id').get(show).delete(auth, drop);
+app.post('/orders', (req, res) => {
+  axios.post(` + "`${process.env.STOCK}/items/${id}/reserve`" + `);
+  axios({ url: '/users', method: 'put' });
+  fetch('/ping');
+  producer.send({ topic: 'kafka-orders', messages });
+  map.get('x/y');
+});
+function show() {}`, `7 uses GET /ping
+5 uses POST /items/{}/reserve open
+6 uses PUT /users
+3 provides DELETE /orders/{} in drop
+3 provides GET /orders/{} in show
+4 provides POST /orders
+8 provides kafka-orders`},
+		"nest": {"a.ts", `import { Controller, Get } from '@nestjs/common';
+@Controller('cats')
+export class Cats {
+  @Get(':id')
+  one() { return this.http.get<Toy[]>('http://toys/toys'); }
+}`, `5 uses GET /toys @toys in Cats.one
+4 provides GET /cats/{} in Cats.one`},
+		"aspnet": {"a.cs", `[Route("api/[controller]")]
+class CartController {
+  [HttpGet("{id}")]
+  public Cart Get(string id) { return _http.GetFromJsonAsync<X>($"http://stock/items/{id}"); }
+}
+class P { void M() { var g = app.MapGroup("/v1"); g.MapPost("/pay", Pay); } }`, `4 uses GET /items/{} @stock in CartController.Get
+3 provides GET /api/cart/{} in CartController.Get
+6 provides POST /v1/pay in Pay`},
+		"grpc go": {"a.go", `package a
+import "google.golang.org/grpc"
+func main() { pb.RegisterCheckoutServer(srv, svc) }
+func f() {
+	pb.NewCartClient(conn).GetCart(ctx, nil)
+	c := pb.NewStockClient(conn)
+	c.Reserve(ctx, nil)
+}`, `3 provides Checkout/* in main
+5 uses Cart/GetCart in f
+7 uses Stock/Reserve in f`},
+		"grpc java": {"A.java", `import io.grpc.stub.StreamObserver;
+class A { static class AdsImpl extends AdsGrpc.AdsImplBase { public void getAds() {} }
+  void f() { stub = CartGrpc.newBlockingStub(ch); stub.withDeadlineAfter(1).getCart(r); } }`, `3 uses Cart/GetCart in A.f
+2 provides Ads/GetAds in A.AdsImpl.getAds`},
+		"grpc python": {"a.py", `import grpc
+class Mail(demo_pb2_grpc.MailServicer):
+    def Send(self, r, c): pass
+stub = demo_pb2_grpc.CartStub(channel)
+def f(): stub.GetCart(1)
+`, `5 uses Cart/GetCart in f
+3 provides Mail/Send in Mail.Send`},
+		"grpc js": {"a.js", `const grpc = require('@grpc/grpc-js');
+server.addService(shop.Money.service, {convert});
+const client = new shop.Cart(addr, grpc.credentials.createInsecure());
+client.getCart({}, cb);`, `2 provides Money/Convert
+4 uses Cart/GetCart`},
+	} {
+		if got := links(rules.Extract(source.Parse(tc.path, []byte(tc.src)))); got != tc.want {
+			t.Errorf("%s:\n%s\n\nwant:\n%s", name, got, tc.want)
+		}
+	}
+}
+
+func TestSpec(t *testing.T) {
+	for name, tc := range map[string]struct{ path, src, want string }{
+		"proto":   {"a.proto", "package shop;\n/* service Old {\n} */\nservice Cart {\n  // rpc No(\n  rpc GetCart(A) returns (B) {}\n  rpc AddItem (A) returns (B);\n}\n", "6 declares Cart/GetCart\n7 declares Cart/AddItem"},
+		"openapi": {"api.yaml", "openapi: 3.0.0\nservers:\n  - url: https://x.example/api\npaths:\n  /orders/{id}:\n    parameters: []\n    get: {}\n    delete: {}\n", "7 declares GET /api/orders/{}\n8 declares DELETE /api/orders/{}"},
+		"kong":    {"kong.yml", "_format_version: \"3.0\"\nservices:\n  - name: orders\n    url: http://orders:8080/internal\n    routes:\n      - paths: [/shop/orders]\n      - paths: [/keep]\n        strip_path: false\n", "6 routes ANY /shop/orders @orders ->/internal\n7 routes ANY /keep @orders ->/internal/keep"},
+		"other":   {"a.yaml", "a: 1", ""},
+	} {
+		if got := links(Spec(tc.path, tc.src)); got != tc.want {
+			t.Errorf("%s:\n%s\n\nwant:\n%s", name, got, tc.want)
+		}
+	}
+	route := Link{Role: Routes, Path: "/shop/orders", To: "/internal"}
+	if l, ok := Through(Link{Kind: HTTP, Method: "GET", Path: "/shop/orders/{}"}, route); !ok || l.Key != "GET /internal/{}" {
+		t.Errorf("%+v %v", l, ok)
+	}
+	if _, ok := Through(Link{Kind: HTTP, Path: "/shop/orders-old"}, route); ok {
+		t.Error("only whole parts of a path count")
+	}
+}

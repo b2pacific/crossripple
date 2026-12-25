@@ -1,0 +1,154 @@
+package contract
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/b2pacific/code-rag/internal/source"
+)
+
+var (
+	goClient   = regexp.MustCompile(`^New(\w+)Client$`)
+	goServer   = regexp.MustCompile(`^Register(\w+)Server$`)
+	pyStub     = regexp.MustCompile(`^(\w+)Stub$`)
+	pyServer   = regexp.MustCompile(`^add_(\w+)Servicer_to_server$`)
+	javaStub   = regexp.MustCompile(`^new(Blocking|Future|BlockingV2)?Stub$`)
+	netClient  = regexp.MustCompile(`^(?:\w+\.)*(\w+)Client$`)
+	jsService  = regexp.MustCompile(`\.(\w+)\.service$`)
+	baseClass  = regexp.MustCompile(`\b(\w+?)(?:ImplBase|Servicer|Base)\b`)
+	protoPlace = regexp.MustCompile(`(?m)^\s*(?:service\s+(\w+)|rpc\s+(\w+)\s*\()`)
+	comments   = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*`)
+)
+
+func grpcLink(role Role, service, method string) Link {
+	if method != "*" {
+		method = strings.ToUpper(method[:1]) + method[1:]
+	}
+	return Link{Kind: GRPC, Role: role, Key: service + "/" + method, Rule: "grpc"}
+}
+
+// grpcLinks finds the clients and servers that are made from .proto files, by
+// the names that the generators give to them.
+func grpcLinks(f *source.File) []Link {
+	low := strings.ToLower(f.Text)
+	if !strings.Contains(low, "grpc") && !strings.Contains(f.Text, "pb.") {
+		return nil
+	}
+	var out []Link
+	add := func(l Link, line, symbol int) {
+		l.Line = line
+		if symbol >= 0 {
+			l.Symbol = f.Symbols[symbol].Full
+		}
+		out = append(out, l)
+	}
+	for _, c := range f.Calls {
+		// A server that is registered.
+		if m := goServer.FindStringSubmatch(c.Name); m != nil && f.Lang == "go" && len(c.Args.List) == 2 {
+			add(grpcLink(Provides, m[1], "*"), c.Line, c.Symbol)
+		}
+		if m := pyServer.FindStringSubmatch(c.Name); m != nil {
+			add(grpcLink(Provides, m[1], "*"), c.Line, c.Symbol)
+		}
+		if c.Name == "addService" && len(c.Args.List) == 2 {
+			if m := jsService.FindStringSubmatch(c.Args.List[0].Ident); m != nil {
+				if fs := c.Args.List[1].Field; len(fs) > 0 {
+					for name := range fs {
+						add(grpcLink(Provides, m[1], name), c.Line, c.Symbol)
+					}
+				} else {
+					add(grpcLink(Provides, m[1], "*"), c.Line, c.Symbol)
+				}
+			}
+		}
+		// A method of a client.
+		if c.Receiver == "" || c.Name == "" {
+			continue
+		}
+		on := c.On
+		if on < 0 {
+			if v, ok := f.Lookup(c.Receiver, c.Symbol, c.At()); ok {
+				on = v.Call
+			}
+		}
+		if s := client(f, on, 0); s != "" && !strings.HasPrefix(c.Name, "with") && !javaStub.MatchString(c.Name) {
+			add(grpcLink(Uses, s, strings.TrimSuffix(c.Name, "Async")), c.Line, c.Symbol)
+		}
+	}
+	// A class that extends the generated one.
+	for i, s := range f.Symbols {
+		if s.Kind != source.Class || f.Lang == "go" {
+			continue
+		}
+		_, after, _ := strings.Cut(s.Signature, s.Name)
+		m := baseClass.FindStringSubmatch(after)
+		if m == nil || f.Lang == "csharp" && !strings.Contains(after, m[1]+"."+m[1]+"Base") {
+			continue
+		}
+		for j, x := range f.Symbols {
+			if x.Parent == i && x.Kind == source.Method && x.Name != s.Name && !strings.HasPrefix(x.Name, "_") {
+				add(grpcLink(Provides, m[1], x.Name), x.Start, j)
+			}
+		}
+	}
+	return out
+}
+
+// client is the name of the service if a call makes a client of one.
+func client(f *source.File, call, depth int) string {
+	if call < 0 || depth > 3 {
+		return ""
+	}
+	c := f.Calls[call]
+	switch f.Lang {
+	case "go":
+		if m := goClient.FindStringSubmatch(c.Name); m != nil && len(c.Args.List) == 1 {
+			return m[1]
+		}
+	case "python":
+		if m := pyStub.FindStringSubmatch(c.Name); m != nil {
+			return m[1]
+		}
+	case "java":
+		if javaStub.MatchString(c.Name) {
+			_, last := cut(c.Receiver)
+			return strings.TrimSuffix(last, "Grpc")
+		}
+		if strings.HasPrefix(c.Name, "with") { // stub.withDeadlineAfter(…)
+			on := c.On
+			if v, ok := f.Lookup(c.Receiver, c.Symbol, c.At()); on < 0 && ok {
+				on = v.Call
+			}
+			return client(f, on, depth+1)
+		}
+	case "csharp":
+		if m := netClient.FindStringSubmatch(c.Name); m != nil && strings.Contains(f.Text, m[1]+"."+m[1]+"Client") {
+			return m[1]
+		}
+	case "javascript", "typescript":
+		if len(c.Args.List) >= 2 && c.Args.List[1].Call >= 0 && strings.Contains(strings.ToLower(f.Calls[c.Args.List[1].Call].Name), "insecure") {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+// Proto reads the methods of a .proto file.
+func Proto(text string) []Link {
+	// Comments become spaces, so that the lines stay as they are.
+	text = comments.ReplaceAllStringFunc(text, func(s string) string { return strings.Repeat("\n", strings.Count(s, "\n")) })
+	var out []Link
+	service := ""
+	for _, m := range protoPlace.FindAllStringSubmatchIndex(text, -1) {
+		if m[2] >= 0 {
+			service = text[m[2]:m[3]]
+			continue
+		}
+		if service != "" {
+			l := grpcLink(Declares, service, text[m[4]:m[5]])
+			l.Line, l.Rule = 1+strings.Count(text[:m[4]], "\n"), "proto"
+			out = append(out, l)
+		}
+	}
+	return out
+}

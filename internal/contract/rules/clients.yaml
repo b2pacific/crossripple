@@ -1,0 +1,150 @@
+# Callers of HTTP endpoints. docs/rules.md explains the fields.
+id: fetch
+languages: [javascript, typescript]
+kind: http
+role: uses
+call: [fetch, "$fetch"]
+receiver: ^(window|globalThis|self)?$
+path: ["0"]
+method: ["1.method", "=GET"]
+---
+id: js-clients
+languages: [javascript, typescript]
+kind: http
+role: uses
+call: [get, post, put, delete, patch, "del"]
+receiver: (?i)(axios|http|client|api|request|superagent|\bgot\b|\bky\b|fetcher|instance)[\w$]*$
+path: ["0"]
+method: [name]
+---
+id: js-request
+languages: [javascript, typescript]
+needs: [axios, request, got, $http]
+kind: http
+role: uses
+call: [axios, request, got, "$http", ajax]
+path: ["0.url", "0.uri", "0"]
+method: ["0.method", "1.method", "=GET"]
+---
+id: angular-http
+languages: [javascript, typescript]
+kind: http
+role: uses
+call: [get, post, put, delete, patch]
+receiver: ^(this\.)?\$http$
+path: ["0"]
+method: [name]
+---
+id: python-clients
+languages: [python]
+needs: [requests, httpx, aiohttp]
+kind: http
+role: uses
+call: [get, post, put, delete, patch]
+receiver: (?i)^(requests|httpx|.*(session|client|http)\w*)$
+path: ["0", url]
+method: [name]
+---
+id: python-request
+languages: [python]
+needs: [requests, httpx, aiohttp, urllib]
+kind: http
+role: uses
+call: [request, urlopen]
+path: ["1", url, "0"]
+method: ["0", method]
+---
+id: go-client
+languages: [go]
+kind: http
+role: uses
+call: [Get, Post, PostForm, Head]
+receiver: (?i)^(http|.*client)$
+path: ["0", "1"]
+method: [name]
+---
+id: go-request
+languages: [go]
+kind: http
+role: uses
+call: [NewRequest]
+receiver: ^http$
+path: ["1"]
+method: ["0"]
+---
+id: go-request-context
+languages: [go]
+kind: http
+role: uses
+call: [NewRequestWithContext]
+receiver: ^http$
+path: ["2"]
+method: ["1"]
+---
+id: rest-template
+languages: [java]
+kind: http
+role: uses
+call: [getForObject, getForEntity, postForObject, postForEntity, postForLocation, patchForObject]
+path: ["0"]
+method: [name]
+---
+id: rest-template-exchange
+languages: [java]
+needs: [RestTemplate]
+kind: http
+role: uses
+call: [exchange, put, delete]
+receiver: (?i)(rest|template|client)
+path: ["0"]
+method: ["1", name]
+---
+id: web-client
+languages: [java]
+needs: [WebClient, RestClient, WebTestClient]
+kind: http
+role: uses
+call: [uri]
+path: ["0"]
+method: [receiver]
+---
+id: feign
+languages: [java]
+needs: [FeignClient, "@HttpExchange", retrofit2]
+kind: http
+role: uses
+annotation: [GetMapping, PostMapping, PutMapping, DeleteMapping, PatchMapping, RequestMapping, GetExchange, PostExchange, PutExchange, DeleteExchange, GET, POST, PUT, DELETE, PATCH]
+receiver: ^$
+path: ["0", value, path]
+method: [name, method]
+default: ""
+class: [RequestMapping, HttpExchange]
+service: [FeignClient]
+---
+id: java-http-client
+languages: [java]
+needs: [java.net.http, HttpRequest]
+kind: http
+role: uses
+call: [newBuilder, uri]
+receiver: HttpRequest
+path: ["0"]
+method: [receiver]
+---
+id: okhttp
+languages: [java]
+needs: [okhttp3]
+kind: http
+role: uses
+call: [url]
+receiver: Request
+path: ["0"]
+---
+id: dotnet-client
+languages: [csharp]
+kind: http
+role: uses
+call: ["Get*Async", "Post*Async", "Put*Async", "Delete*Async", "Patch*Async"]
+receiver: (?i)(http|client|api)\w*$
+path: ["0"]
+method: [name]

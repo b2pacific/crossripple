@@ -1,0 +1,102 @@
+# Messages. Who writes to a topic provides it, and who reads from it uses it.
+id: spring-kafka-listener
+languages: [java]
+kind: topic
+role: uses
+annotation: [KafkaListener, RabbitListener, JmsListener, SqsListener]
+path: [topics, queues, destination, "0", value]
+---
+id: spring-kafka-send
+languages: [java]
+kind: topic
+role: provides
+call: [send, convertAndSend]
+receiver: (?i)(kafka|rabbit|jms|sqs)\w*$
+path: ["0"]
+---
+id: java-kafka-record
+languages: [java]
+kind: topic
+role: provides
+call: [ProducerRecord]
+path: ["0"]
+---
+id: java-kafka-subscribe
+languages: [java]
+needs: [org.apache.kafka]
+kind: topic
+role: uses
+call: [subscribe]
+path: ["0"]
+---
+id: python-kafka-consumer
+languages: [python]
+kind: topic
+role: uses
+call: [KafkaConsumer, AIOKafkaConsumer]
+path: ["0"]
+---
+id: python-kafka-subscribe
+languages: [python]
+needs: [kafka]
+kind: topic
+role: uses
+call: [subscribe]
+path: ["0", topics]
+---
+id: python-kafka-send
+languages: [python]
+needs: [kafka]
+kind: topic
+role: provides
+call: [send, produce, send_and_wait]
+receiver: (?i)producer
+path: ["0", topic]
+---
+id: js-kafka-send
+languages: [javascript, typescript]
+needs: [kafka]
+kind: topic
+role: provides
+call: [send]
+receiver: (?i)producer
+path: ["0.topic"]
+---
+id: js-kafka-subscribe
+languages: [javascript, typescript]
+needs: [kafka]
+kind: topic
+role: uses
+call: [subscribe]
+receiver: (?i)consumer
+path: ["0.topic", "0.topics"]
+---
+id: go-kafka-consume
+languages: [go]
+kind: topic
+role: uses
+call: [ConsumeTopics, ConsumePartition]
+path: ["0"]
+---
+id: go-kafka-topic
+languages: [go]
+needs: [twmb/franz-go]
+kind: topic
+role: provides
+call: [DefaultProduceTopic]
+path: ["0"]
+---
+id: dotnet-kafka-produce
+languages: [csharp]
+kind: topic
+role: provides
+call: [Produce, ProduceAsync]
+path: ["0"]
+---
+id: dotnet-kafka-subscribe
+languages: [csharp]
+needs: [Confluent.Kafka]
+kind: topic
+role: uses
+call: [Subscribe]
+path: ["0"]
