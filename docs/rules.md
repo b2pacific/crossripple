@@ -1,6 +1,6 @@
 # Rules
 
-A rule tells code-rag how one library declares an endpoint or a topic, or how it calls one. The built-in rules are in [internal/contract/rules](../internal/contract/rules). To add your own, put `.yaml` files in a folder and set `RULES_DIR` to it. They are used together with the built-in ones.
+A rule tells crossripple how one library declares an endpoint or a topic, or how it calls one. The built-in rules are in [internal/contract/rules](../internal/contract/rules). To add your own, put `.yaml` files in a folder and set `RULES_DIR` to it. They are used together with the built-in ones.
 
 Say your company has an HTTP client of its own:
 
@@ -42,6 +42,6 @@ Files can hold more than one rule, with `---` between them.
 | `group`, `group_path` | functions that make a group of routes, and where its path is |
 | `handler` | `true` if an argument is the function that answers |
 
-Paths do not have to be plain texts. code-rag puts together texts, templates, formats, constants (also from other files of the repository), settings with a default, and small functions that only build an address. Every part that it cannot know becomes `{}`.
+Paths do not have to be plain texts. crossripple puts together texts, templates, formats, constants (also from other files of the repository), settings with a default, and small functions that only build an address. Every part that it cannot know becomes `{}`.
 
 gRPC, Next.js, generated clients and the configuration of gateways need more than a rule. They are in the code, in [internal/contract](../internal/contract).

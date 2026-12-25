@@ -20,7 +20,7 @@ const version = 2
 
 // space is the schema that holds the tables. Nothing else in the database is
 // touched.
-const space = "code_rag"
+const space = "crossripple"
 
 // A Store is a connection to the index.
 type Store struct {
@@ -36,7 +36,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		return nil, err
 	}
 	c.ConnConfig.RuntimeParams["search_path"] = space + ",public"
-	c.ConnConfig.RuntimeParams["application_name"] = "code-rag"
+	c.ConnConfig.RuntimeParams["application_name"] = "crossripple"
 	pool, err := pgxpool.NewWithConfig(ctx, c)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 
 func (s *Store) setup(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('code-rag schema'))`); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crossripple schema'))`); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public`); err != nil {

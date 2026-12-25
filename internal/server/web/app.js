@@ -129,7 +129,7 @@ async function start() {
     $('repo').replaceChildren(el('option', { value: '' }, 'All repositories'), ...repos.map(r => el('option', { value: r.name }, r.name)));
     await showMap();
     $('overview').hidden = false;
-    $('note').textContent = repos.length ? `${repos.length} repositories, ${repos.reduce((n, r) => n + r.files, 0)} files` : 'Nothing is indexed yet. Run: code-rag index PATH';
+    $('note').textContent = repos.length ? `${repos.length} ${repos.length === 1 ? "repository" : "repositories"}, ${repos.reduce((n, r) => n + r.files, 0)} files` : 'Nothing is indexed yet. Run: crossripple index PATH';
   } catch (e) { $('note').textContent = e.message; }
 }
 $('loginForm').addEventListener('submit', e => {

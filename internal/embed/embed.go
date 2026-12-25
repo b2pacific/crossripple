@@ -17,7 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // A Client asks one model. A nil Client means that there is none.

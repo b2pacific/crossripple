@@ -6,7 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/b2pacific/code-rag/internal/source"
+	"github.com/b2pacific/crossripple/internal/source"
 )
 
 func show(cs []Chunk) string {

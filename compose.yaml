@@ -1,8 +1,8 @@
 services:
   db:
     image: pgvector/pgvector:pg18
-    environment: { POSTGRES_USER: coderag, POSTGRES_PASSWORD: coderag, POSTGRES_DB: coderag }
+    environment: { POSTGRES_USER: crossripple, POSTGRES_PASSWORD: crossripple, POSTGRES_DB: crossripple }
     ports: ["127.0.0.1:5432:5432"]
     volumes: ["db:/var/lib/postgresql"]
-    healthcheck: { test: pg_isready -U coderag, interval: 2s, retries: 30 }
+    healthcheck: { test: pg_isready -U crossripple, interval: 2s, retries: 30 }
 volumes: { db: }

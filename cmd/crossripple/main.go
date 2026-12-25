@@ -1,4 +1,4 @@
-// Command code-rag indexes repositories and answers questions about them.
+// Command crossripple indexes repositories and answers questions about them.
 package main
 
 import (
@@ -21,29 +21,29 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/b2pacific/code-rag/internal/contract"
-	"github.com/b2pacific/code-rag/internal/embed"
-	"github.com/b2pacific/code-rag/internal/index"
-	"github.com/b2pacific/code-rag/internal/query"
-	"github.com/b2pacific/code-rag/internal/server"
-	"github.com/b2pacific/code-rag/internal/store"
-	"github.com/b2pacific/code-rag/internal/tools"
+	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/embed"
+	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/query"
+	"github.com/b2pacific/crossripple/internal/server"
+	"github.com/b2pacific/crossripple/internal/store"
+	"github.com/b2pacific/crossripple/internal/tools"
 )
 
-const usage = `code-rag shows how the code of many repositories hangs together.
+const usage = `crossripple shows how the code of many repositories hangs together.
 
-  code-rag index PATH [NAME]   read a repository, or bring it up to date
-  code-rag repos               list the repositories
-  code-rag remove NAME         forget a repository
+  crossripple index PATH [NAME]   read a repository, or bring it up to date
+  crossripple repos               list the repositories
+  crossripple remove NAME         forget a repository
 
-  code-rag search QUESTION     find code by words and by meaning
-  code-rag impact WHAT         what can break if WHAT changes: an endpoint such as
+  crossripple search QUESTION     find code by words and by meaning
+  crossripple impact WHAT         what can break if WHAT changes: an endpoint such as
                                "GET /orders/{id}", a topic, or a function
-  code-rag map                 which service depends on which
-  code-rag lost                calls for which no endpoint was found
+  crossripple map                 which service depends on which
+  crossripple lost                calls for which no endpoint was found
 
-  code-rag serve               a web page, a JSON API and MCP on ADDR
-  code-rag mcp                 MCP on standard input and output, for one agent
+  crossripple serve               a web page, a JSON API and MCP on ADDR
+  crossripple mcp                 MCP on standard input and output, for one agent
 
 Flags stand before the arguments: -repo NAME for one repository, -json for
 programs, -n for the number of results.
@@ -56,7 +56,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "code-rag:", err)
+		fmt.Fprintln(os.Stderr, "crossripple:", err)
 		os.Exit(1)
 	}
 }
@@ -87,16 +87,16 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	rest := fs.Args()
 	need := func(k int, what string) error {
 		if len(rest) < k {
-			return fmt.Errorf("%s needs %s; see code-rag help", args[0], what)
+			return fmt.Errorf("%s needs %s; see crossripple help", args[0], what)
 		}
 		return nil
 	}
 	commands := []string{"index", "repos", "remove", "search", "impact", "map", "lost", "serve", "mcp"}
 	if !slices.Contains(commands, args[0]) {
-		return fmt.Errorf("there is no command %q; see code-rag help", args[0])
+		return fmt.Errorf("there is no command %q; see crossripple help", args[0])
 	}
 
-	s, err := store.Open(ctx, env("DATABASE_URL", "postgres://coderag:coderag@127.0.0.1:5432/coderag"))
+	s, err := store.Open(ctx, env("DATABASE_URL", "postgres://crossripple:crossripple@127.0.0.1:5432/crossripple"))
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/b2pacific/code-rag/internal/storetest"
+	"github.com/b2pacific/crossripple/internal/storetest"
 )
 
 func TestRun(t *testing.T) {

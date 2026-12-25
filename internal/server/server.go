@@ -14,9 +14,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/b2pacific/code-rag/internal/query"
-	"github.com/b2pacific/code-rag/internal/store"
-	"github.com/b2pacific/code-rag/internal/tools"
+	"github.com/b2pacific/crossripple/internal/query"
+	"github.com/b2pacific/crossripple/internal/store"
+	"github.com/b2pacific/crossripple/internal/tools"
 )
 
 //go:embed web

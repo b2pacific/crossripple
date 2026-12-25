@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/b2pacific/code-rag/internal/source"
+	"github.com/b2pacific/crossripple/internal/source"
 )
 
 // Most is the largest size of a piece in bytes. No piece is larger, however

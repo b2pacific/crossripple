@@ -12,9 +12,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/b2pacific/code-rag/internal/contract"
-	"github.com/b2pacific/code-rag/internal/index"
-	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // URL makes an empty database that is dropped after the test. The test is
@@ -25,7 +25,7 @@ func URL(t testing.TB) string {
 	if base == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
-	name := fmt.Sprintf("coderag_test_%d_%d", os.Getpid(), time.Now().UnixNano())
+	name := fmt.Sprintf("crossripple_test_%d_%d", os.Getpid(), time.Now().UnixNano())
 	exec := func(sql string) {
 		ctx := context.Background()
 		c, err := pgx.Connect(ctx, base)

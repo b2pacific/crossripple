@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/b2pacific/code-rag/internal/source"
+	"github.com/b2pacific/crossripple/internal/source"
 )
 
 func TestPath(t *testing.T) {

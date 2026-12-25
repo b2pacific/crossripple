@@ -1,13 +1,13 @@
-# code-rag
+# crossripple
 
 **What breaks in the other repositories if I change this endpoint?**
 
-code-rag reads the code of many repositories and joins them: who answers `GET /orders/{id}` and who calls it, who writes to a topic and who reads from it, which gRPC client talks to which server. Then it follows a change across services and shows the file and line for every step. People use it on a web page or in the terminal, and coding agents use it over MCP.
+crossripple reads the code of many repositories and joins them: who answers `GET /orders/{id}` and who calls it, who writes to a topic and who reads from it, which gRPC client talks to which server. Then it follows a change across services and shows the file and line for every step. People use it on a web page or in the terminal, and coding agents use it over MCP.
 
 ![A map of the services in Google's Online Boutique, with the links of the cart service](docs/images/map.png)
 
 ```console
-$ code-rag impact CartService/GetCart
+$ crossripple impact CartService/GetCart
 CartService.GetCart  microservices-demo/src/cartservice/src/services/CartService.cs:40  provides CartService/GetCart
   checkoutService.getUserCart  microservices-demo/src/checkoutservice/main.go:332  uses CartService/GetCart
     checkoutService.prepareOrderItemsAndShippingQuoteFromCart  microservices-demo/src/checkoutservice/main.go:297  calls it
@@ -32,17 +32,17 @@ So expect gaps at the start, mostly where a team has its own HTTP wrapper or kee
 You need Go 1.27, a C compiler and Docker.
 
 ```sh
-git clone https://github.com/b2pacific/code-rag && cd code-rag
+git clone https://github.com/b2pacific/crossripple && cd crossripple
 make db build
 
-./bin/code-rag index ~/code/orders      # once for each repository
-./bin/code-rag index ~/code/web
+./bin/crossripple index ~/code/orders      # once for each repository
+./bin/crossripple index ~/code/web
 
-./bin/code-rag impact "GET /orders/{id}"
-./bin/code-rag map                      # which service needs which
-./bin/code-rag lost                     # calls for which no endpoint was found
-./bin/code-rag search "where is the shipping cost calculated"
-./bin/code-rag serve                    # http://127.0.0.1:8080
+./bin/crossripple impact "GET /orders/{id}"
+./bin/crossripple map                      # which service needs which
+./bin/crossripple lost                     # calls for which no endpoint was found
+./bin/crossripple search "where is the shipping cost calculated"
+./bin/crossripple serve                    # http://127.0.0.1:8080
 ```
 
 Run `index` again after changes. It reads only the files that changed.
@@ -50,10 +50,10 @@ Run `index` again after changes. It reads only the files that changed.
 ### For coding agents
 
 ```sh
-claude mcp add code-rag -- /path/to/code-rag mcp
+claude mcp add crossripple -- /path/to/crossripple mcp
 ```
 
-Any other MCP client can start `code-rag mcp` too, or connect to `/mcp` of the server. The tools are `impact`, `contract`, `search`, `find_symbol`, `read_file`, `service_map`, `lost_calls` and `list_repos`. All of them only read.
+Any other MCP client can start `crossripple mcp` too, or connect to `/mcp` of the server. The tools are `impact`, `contract`, `search`, `find_symbol`, `read_file`, `service_map`, `lost_calls` and `list_repos`. All of them only read.
 
 ### Search by meaning
 
@@ -62,7 +62,7 @@ Without anything else, search compares words. With an embedding model it also co
 ```sh
 ollama pull nomic-embed-text
 export EMBED_MODEL=nomic-embed-text     # EMBED_URL is Ollama if you do not set it
-./bin/code-rag index ~/code/orders
+./bin/crossripple index ~/code/orders
 ```
 
 To keep a laptop cool while a large repository is read for the first time, set `EMBED_PAUSE=3s`: the model then rests after every 32 pieces.
@@ -83,7 +83,7 @@ Your code goes to the server in `EMBED_URL`, and nowhere else. If it does not an
 
 ## How it works
 
-1. **Read.** tree-sitter parses each file. Nothing is built or run. code-rag works out the texts that the code puts together: `BASE + "/orders/" + id` becomes `{}/orders/{}`, also with constants from other files and with defaults of settings.
+1. **Read.** tree-sitter parses each file. Nothing is built or run. crossripple works out the texts that the code puts together: `BASE + "/orders/" + id` becomes `{}/orders/{}`, also with constants from other files and with defaults of settings.
 2. **Extract.** [Rules](docs/rules.md) say what an endpoint, a call or a topic looks like in each library.
 3. **Match.** Only when a question comes are uses and providers joined, so repositories can be indexed in any order. An address that names the service counts more than a path that only looks the same. If several services fit, all are shown, with less certainty.
 4. **Follow.** Calls inside a repository are joined by name and receiver. This has no type information, so a common name such as `get` is not followed if it is unclear.
@@ -103,10 +103,10 @@ Without tokens, the server only listens on your computer. To share it, give each
 ```
 
 ```sh
-TOKENS_FILE=tokens.yaml ADDR=0.0.0.0:8080 ./bin/code-rag serve
+TOKENS_FILE=tokens.yaml ADDR=0.0.0.0:8080 ./bin/crossripple serve
 ```
 
-What a token does not open is left out of every answer, also of the map and of the impact. Put a proxy with TLS in front. `code-rag mcp` and the command line use the database directly and see everything.
+What a token does not open is left out of every answer, also of the map and of the impact. Put a proxy with TLS in front. `crossripple mcp` and the command line use the database directly and see everything.
 
 ## Limits
 

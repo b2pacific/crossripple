@@ -13,9 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/b2pacific/code-rag/internal/chunk"
-	"github.com/b2pacific/code-rag/internal/embed"
-	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/crossripple/internal/chunk"
+	"github.com/b2pacific/crossripple/internal/embed"
+	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // A Reader answers questions for someone who may see some repositories.

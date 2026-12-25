@@ -10,7 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/b2pacific/code-rag/internal/query"
+	"github.com/b2pacific/crossripple/internal/query"
 )
 
 const about = `This server knows the code of several repositories and how they depend on each other.
@@ -49,7 +49,7 @@ type none struct{}
 
 // New makes a server for someone with the rights of the reader.
 func New(q query.Reader, version string) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "code-rag", Version: version}, &mcp.ServerOptions{Instructions: about})
+	s := mcp.NewServer(&mcp.Implementation{Name: "crossripple", Version: version}, &mcp.ServerOptions{Instructions: about})
 
 	add(s, "impact", "What can break if an endpoint, a topic, a gRPC method or a function changes, in all repositories. Use it before a change.", func(ctx context.Context, in impactIn, out *strings.Builder) error {
 		im, err := q.Impact(ctx, in.Repo, in.What)

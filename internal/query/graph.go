@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/b2pacific/code-rag/internal/contract"
-	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // A Place is a line of code.

@@ -1,14 +1,14 @@
 # Which service needs which, written down from the deployment files and the
-# configuration of each project, not from the output of code-rag.
+# configuration of each project, not from the output of crossripple.
 #
-# "unread" marks links where one side is in a language that code-rag does not
+# "unread" marks links where one side is in a language that crossripple does not
 # read. They count as missed in the strict number.
 #
 # "first" is the number of links that were found when a project was measured for
 # the first time, with the code of that day. Mistakes that this showed were then
 # corrected. Projects with "last: true" came at the end: nothing was changed
-# after they were measured, so they say most about code that is new to code-rag.
-# The first two projects were there while code-rag was written.
+# after they were measured, so they say most about code that is new to crossripple.
+# The first two projects were there while crossripple was written.
 - url: https://github.com/GoogleCloudPlatform/microservices-demo
   commit: 097f332bca595d1fa12c1550cf993467bbf5dab3
   source: kubernetes-manifests/*.yaml, *_SERVICE_ADDR

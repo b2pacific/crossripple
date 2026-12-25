@@ -16,7 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/b2pacific/code-rag/internal/source"
+	"github.com/b2pacific/crossripple/internal/source"
 )
 
 //go:embed rules/*.yaml

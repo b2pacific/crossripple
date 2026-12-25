@@ -15,8 +15,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/b2pacific/code-rag/internal/query"
-	"github.com/b2pacific/code-rag/internal/storetest"
+	"github.com/b2pacific/crossripple/internal/query"
+	"github.com/b2pacific/crossripple/internal/storetest"
 )
 
 func sum(s string) string {
@@ -57,7 +57,7 @@ func TestServer(t *testing.T) {
 		code              int
 		has, not          string
 	}{
-		{open, "/", "", "localhost:8080", 200, "<title>code-rag", ""},
+		{open, "/", "", "localhost:8080", 200, "<title>crossripple", ""},
 		{open, "/api/repos", "", "127.0.0.1:8080", 200, `"orders"`, "/var/"},
 		{open, "/api/repos", "", "evil.example", 403, "", "orders"},
 		{open, "/api/search?q=warehouse", "", "localhost", 200, "loadItem", ""},

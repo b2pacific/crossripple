@@ -23,10 +23,10 @@ import (
 	ignore "github.com/sabhiram/go-gitignore"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/b2pacific/code-rag/internal/chunk"
-	"github.com/b2pacific/code-rag/internal/contract"
-	"github.com/b2pacific/code-rag/internal/source"
-	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/crossripple/internal/chunk"
+	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/source"
+	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // version changes when files have to be read again although they are the same.

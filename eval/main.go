@@ -1,4 +1,4 @@
-// Command eval measures code-rag on public projects and prints a report.
+// Command eval measures crossripple on public projects and prints a report.
 package main
 
 import (
@@ -17,11 +17,11 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/b2pacific/code-rag/internal/contract"
-	"github.com/b2pacific/code-rag/internal/embed"
-	"github.com/b2pacific/code-rag/internal/index"
-	"github.com/b2pacific/code-rag/internal/query"
-	"github.com/b2pacific/code-rag/internal/store"
+	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/embed"
+	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/query"
+	"github.com/b2pacific/crossripple/internal/store"
 )
 
 //go:embed projects.yaml
@@ -43,7 +43,7 @@ type question struct {
 }
 
 func main() {
-	dir := flag.String("dir", filepath.Join(os.TempDir(), "code-rag-eval"), "where the projects are cloned to")
+	dir := flag.String("dir", filepath.Join(os.TempDir(), "crossripple-eval"), "where the projects are cloned to")
 	models := flag.String("models", "", "embedding models to compare, with commas between")
 	flag.Parse()
 	if err := run(context.Background(), *dir, *models); err != nil {

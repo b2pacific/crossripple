@@ -33,5 +33,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: docker build -t code-rag .
-      - run: docker run --rm code-rag help
+      - run: docker build -t crossripple .
+      - run: docker run --rm crossripple help

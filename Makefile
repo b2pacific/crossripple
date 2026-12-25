@@ -1,8 +1,8 @@
-export DATABASE_URL ?= postgres://coderag:coderag@127.0.0.1:5432/coderag
+export DATABASE_URL ?= postgres://crossripple:crossripple@127.0.0.1:5432/crossripple
 export TEST_DATABASE_URL ?= $(DATABASE_URL)
 
 build: ## the program in bin/
-	go build -trimpath -o bin/code-rag ./cmd/code-rag
+	go build -trimpath -o bin/crossripple ./cmd/crossripple
 
 db: ## Postgres with pgvector on this computer
 	docker compose up -d --wait db

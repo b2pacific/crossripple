@@ -1,4 +1,4 @@
-module github.com/b2pacific/code-rag
+module github.com/b2pacific/crossripple
 
 go 1.27
 

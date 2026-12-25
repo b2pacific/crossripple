@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/b2pacific/code-rag/internal/embed"
-	"github.com/b2pacific/code-rag/internal/query"
-	"github.com/b2pacific/code-rag/internal/store"
-	"github.com/b2pacific/code-rag/internal/storetest"
+	"github.com/b2pacific/crossripple/internal/embed"
+	"github.com/b2pacific/crossripple/internal/query"
+	"github.com/b2pacific/crossripple/internal/store"
+	"github.com/b2pacific/crossripple/internal/storetest"
 )
 
 func steps(im *query.Impact) string {
