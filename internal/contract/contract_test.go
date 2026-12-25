@@ -69,6 +69,9 @@ func TestMatch(t *testing.T) {
 			t.Errorf("Match(%q, %q) = %v, want %v", tc.use, tc.provider, got, tc.want)
 		}
 	}
+	if got, _ := MatchBelow(link("PUT /statistics/{}"), link("PUT /{}")); got != 0.5 {
+		t.Error("a base path")
+	}
 	if got, _ := Match(Link{Kind: GRPC, Key: "Cart/Get"}, Link{Kind: GRPC, Key: "Cart/*"}); got != 1 {
 		t.Error("a server that is known as a whole")
 	}
@@ -115,6 +118,15 @@ func main() { svc.money = pb.NewMoneyClient(c) }
 func (s *S) f() { s.cart.GetCart(ctx, nil); s.money.Convert(ctx, nil) }`, "5 uses Cart/GetCart in S.f\n5 uses Money/Convert in S.f"},
 		"grpc fields java": {"A.java", `import io.grpc.Channel;
 class A { private final CartGrpc.CartBlockingStub carts; void f() { carts.getCart(r); } }`, "2 uses Cart/GetCart in A.f"},
+		"grpc short stub java": {"A.java", `import io.grpc.Channel;
+class A { private final CartServiceBlockingStub carts; void f() { carts.getCart(r); } }`, "2 uses CartService/GetCart in A.f"},
+		"vue": {"A.vue", "<template>é</template>\n<script setup lang=\"ts\">\nconst load = async () => {\n  await fetch(`/api/items/${id}`)\n}\n</script>\n<style>a { b: c }</style>", "4 uses GET /api/items/{} in load"},
+		"generated ts": {"a.ts", `class OrdersApi { create() { return this.execute<Order>({ method: 'POST', uri: this.basePath + '/orders' }, 'Order'); } }
+fastify.route({ method: 'GET', url: '/x', handler });`, "1 uses POST /orders open in OrdersApi.create"},
+		"generated java": {"A.java", `class ItemsRequestBuilder { ItemsRequestBuilder(R a) { super(a, "{+baseurl}/carts/{customerId}/items{?page,size}", p); }
+  void get() { new RequestInformation(HttpMethod.GET, urlTemplate); } }`, "1 uses GET /carts/{}/items open in ItemsRequestBuilder"},
+		"grpc with java": {"A.java", `import io.grpc.Channel;
+class A { private final CartServiceBlockingStub carts; void f() { carts.withDeadlineAfter(1, S).getCart(r); } }`, "2 uses CartService/GetCart in A.f"},
 		"grpc ts": {"a.ts", `import { ChannelCredentials } from '@grpc/grpc-js';
 const client = new CartServiceClient(ADDR, ChannelCredentials.createInsecure());
 const f = () => client.getCart({}, cb);`, "3 uses CartService/GetCart in f"},
@@ -196,11 +208,12 @@ router.route('/orders/:id').get(show).delete(auth, drop);
 app.post('/orders', (req, res) => {
   axios.post(` + "`${process.env.STOCK}/items/${id}/reserve`" + `);
   axios({ url: '/users', method: 'put' });
-  fetch('/ping');
+  fetch('/ping'); fetch('/pong', options('POST'));
   producer.send({ topic: 'kafka-orders', messages });
   map.get('x/y');
 });
 function show() {}`, `7 uses GET /ping
+7 uses ANY /pong
 5 uses POST /items/{}/reserve open
 6 uses PUT /users
 3 provides DELETE /orders/{} in drop

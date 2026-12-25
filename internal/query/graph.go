@@ -160,6 +160,14 @@ func (g *Graph) join() {
 		s, _, _ := strings.Cut(l.Key, "/")
 		return l.Kind + s
 	}
+	ends := func(l contract.Link) []string {
+		if l.Kind != contract.HTTP {
+			return []string{end(l)}
+		}
+		all := []string{end(l), contract.HTTP + "{}", contract.HTTP}
+		slices.Sort(all)
+		return slices.Compact(all)
+	}
 	for _, l := range g.Links {
 		services[plain(l.Service)] = true
 		services[plain(l.Repo)] = true
@@ -192,19 +200,23 @@ func (g *Graph) join() {
 		var found []Match
 		var loose []contract.Link
 		try := func(c contract.Link, most float64, how string) {
-			for _, k := range slices.Compact([]string{end(c), contract.HTTP + "{}"}) {
+			host := plain(c.Host)
+			if host == "localhost" || c.Host == "127" {
+				host = ""
+			}
+			for _, k := range ends(c) {
 				for _, p := range byEnd[k] {
+					right := host != "" && (named(p.Service, host) || named(p.Repo, host))
 					sure, why := contract.Match(c, p.c)
+					if sure == 0 && right {
+						sure, why = contract.MatchBelow(c, p.c)
+					}
 					if sure == 0 || p.Test && !u.Test {
 						continue
 					}
 					m := Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how}
-					host := plain(c.Host)
-					if host == "localhost" || c.Host == "127" {
-						host = ""
-					}
 					switch {
-					case host != "" && (named(p.Service, host) || named(p.Repo, host)):
+					case right:
 						m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
 					case host != "" && known(host):
 						continue // it goes to another one
@@ -307,6 +319,31 @@ func (g *Graph) Services() []Edge {
 			e.Keys = append(e.Keys, key)
 		}
 		e.Sure = max(e.Sure, m.Sure)
+	}
+	// A gateway needs the services that it sends requests to.
+	for _, r := range g.Links {
+		if r.Role != string(contract.Routes) || r.Host == "" {
+			continue
+		}
+		to := map[string]bool{}
+		for _, l := range g.Links {
+			if l.Repo == r.Repo && l.Service != r.Service && named(l.Service, plain(r.Host)) {
+				to[l.Service] = true
+			}
+		}
+		if len(to) != 1 {
+			continue
+		}
+		for s := range to {
+			k := [3]string{r.Service, s, contract.HTTP}
+			if at[k] == nil {
+				at[k] = &Edge{From: k[0], To: k[1], Kind: k[2]}
+			}
+			at[k].Sure = 1
+			if key := "route " + r.c.Path; !slices.Contains(at[k].Keys, key) {
+				at[k].Keys = append(at[k].Keys, key)
+			}
+		}
 	}
 	out := make([]Edge, 0, len(at))
 	for _, e := range at {

@@ -125,6 +125,10 @@ func Parse(path string, text []byte) *File {
 	if l == nil {
 		return nil
 	}
+	whole := string(text)
+	if e := filepath.Ext(path); e == ".vue" || e == ".svelte" {
+		text = scripts(text)
+	}
 	p := sitter.NewParser()
 	defer p.Close()
 	if err := p.SetLanguage(l.grammar()); err != nil {
@@ -132,9 +136,26 @@ func Parse(path string, text []byte) *File {
 	}
 	tree := p.Parse(text, nil)
 	defer tree.Close()
-	r := &reader{l: l, text: text, file: &File{Path: path, Lang: l.name, Text: string(text), Broken: tree.RootNode().HasError()}, calls: map[uintptr]int{}}
+	r := &reader{l: l, text: text, file: &File{Path: path, Lang: l.name, Text: whole, Broken: tree.RootNode().HasError()}, calls: map[uintptr]int{}}
 	r.walk(tree.RootNode(), -1, -1, nil)
 	return r.file
+}
+
+var script = regexp.MustCompile(`(?is)<script\b[^>]*>(.*?)</script>`)
+
+// scripts keeps only what is in script elements. All else becomes spaces, so
+// that lines and offsets stay as they are.
+func scripts(text []byte) []byte {
+	out := make([]byte, len(text))
+	for i, c := range text {
+		if out[i] = ' '; c == '\n' {
+			out[i] = c
+		}
+	}
+	for _, m := range script.FindAllSubmatchIndex(text, -1) {
+		copy(out[m[2]:m[3]], text[m[2]:m[3]])
+	}
+	return out
 }
 
 type reader struct {

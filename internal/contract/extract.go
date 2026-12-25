@@ -105,7 +105,15 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			}
 		}
 	}
-	return append(append(out, grpcLinks(f)...), fileRoutes(f)...)
+	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f)) {
+		same := func(x Link) bool {
+			return x.Kind == l.Kind && x.Role == l.Role && x.Key == l.Key && x.Symbol == l.Symbol
+		}
+		if !slices.ContainsFunc(out, same) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // handler is the name of the function that is given to a router.
@@ -203,6 +211,11 @@ func (r *Rule) links(a source.Args, name, receiver, before string, classes []str
 func (r *Rule) methods(a source.Args, name, receiver string, text *string, resolve func(source.Value) source.Value) []string {
 	for _, w := range r.Method {
 		switch {
+		case w == "=GET?": // GET, unless there are options that cannot be read
+			if len(a.List) > 1 && resolve(a.List[1]).Field == nil {
+				return []string{"ANY"}
+			}
+			return []string{"GET"}
 		case strings.HasPrefix(w, "="):
 			return []string{w[1:]}
 		case w == "name":
@@ -374,6 +387,74 @@ func fileRoutes(f *source.File) []Link {
 					add(route[i+len("/app"):], s.Name, s.Full, s.Start)
 				}
 			}
+		}
+	}
+	return out
+}
+
+var (
+	kiotaPath   = regexp.MustCompile(`"\{\+baseurl\}(/[^"]*?)(?:\{[?&][^"]*)?"`)
+	kiotaMethod = regexp.MustCompile(`\bHttpMethod\.(GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\b|\bMethod\.(GET|POST|PUT|PATCH|DELETE)\b`)
+)
+
+// generated finds the requests in clients that a program made from an OpenAPI
+// file. They describe a request in an object, or have a template of the path.
+func generated(f *source.File) []Link {
+	var out []Link
+	if strings.Contains(f.Text, "{+baseurl}") {
+		m := kiotaPath.FindStringSubmatchIndex(f.Text)
+		if m == nil {
+			return nil
+		}
+		class := -1
+		for i, s := range f.Symbols {
+			if s.Kind == source.Class {
+				class = i
+				break
+			}
+		}
+		for _, v := range kiotaMethod.FindAllStringSubmatch(f.Text, -1) {
+			if l, ok := httpLink(Uses, v[1]+v[2], f.Text[m[2]:m[3]]); ok {
+				l.Open, l.Rule, l.Line = true, "kiota", 1+strings.Count(f.Text[:m[2]], "\n")
+				if class >= 0 {
+					l.Symbol = f.Symbols[class].Full
+				}
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	if f.Lang != "javascript" && f.Lang != "typescript" {
+		return nil
+	}
+	object := func(v source.Value, line, symbol int) {
+		method, ok := v.Field["method"]
+		_, server := v.Field["handler"] // a route of fastify or hapi
+		if !ok || server || !methods[strings.ToUpper(method.Text)] {
+			return
+		}
+		for _, k := range []string{"url", "uri"} {
+			u, ok := v.Field[k]
+			if !ok || !u.Known {
+				continue
+			}
+			if l, ok := httpLink(Uses, method.Text, u.Text); ok {
+				l.Rule, l.Line = "request-object", line
+				if symbol >= 0 {
+					l.Symbol = f.Symbols[symbol].Full
+				}
+				out = append(out, l)
+			}
+		}
+	}
+	for _, c := range f.Calls {
+		for _, v := range c.Args.List {
+			object(v, c.Line, c.Symbol)
+		}
+	}
+	for _, v := range f.Vars {
+		if v.Symbol >= 0 {
+			object(v.Value, f.Symbols[v.Symbol].Start, v.Symbol)
 		}
 	}
 	return out

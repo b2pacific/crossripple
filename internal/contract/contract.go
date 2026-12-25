@@ -217,3 +217,23 @@ func known(parts []string) (n int) {
 	}
 	return n
 }
+
+// MatchBelow is for a provider that is known to be the right program. Its
+// framework can put all endpoints below a path that only the configuration
+// says, so up to two parts at the beginning can be more.
+func MatchBelow(use, provider Link) (sure float64, why string) {
+	if use.Kind != HTTP || provider.Kind != HTTP || use.Method != provider.Method && use.Method != "ANY" && provider.Method != "ANY" {
+		return 0, ""
+	}
+	a, b := split(use.Path), split(provider.Path)
+	n := len(a) - len(b)
+	if n < 1 || n > 2 {
+		return 0, ""
+	}
+	for i := range b {
+		if a[n+i] != b[i] && b[i] != "{}" {
+			return 0, ""
+		}
+	}
+	return 0.5, "the same path, if the server has a base path"
+}

@@ -123,6 +123,9 @@ func client(f *source.File, call, depth int) string {
 			if v, ok := f.Lookup(c.Receiver, c.Symbol, c.At()); on < 0 && ok {
 				on = v.Call
 			}
+			if on < 0 {
+				return declared(f, c.Receiver)
+			}
 			return client(f, on, depth+1)
 		}
 	case "csharp":
@@ -139,7 +142,7 @@ func client(f *source.File, call, depth int) string {
 
 var types = map[string]*regexp.Regexp{
 	"go":     regexp.MustCompile(`(\w+)\s+\w+\.(\w+)Client\b`),
-	"java":   regexp.MustCompile(`(\w+)Grpc\.\w+Stub\s+(\w+)`),
+	"java":   regexp.MustCompile(`\b(\w+?)(?:BlockingV2|Blocking|Future|Async)?Stub\s+(\w+)`),
 	"csharp": regexp.MustCompile(`(\w+)\.(\w+)Client\s+(\w+)`),
 }
 

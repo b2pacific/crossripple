@@ -70,7 +70,7 @@ var languages = []*language{
 		assignments: []string{"short_var_declaration", "assignment_statement", "const_spec", "var_spec"},
 	},
 	{name: "javascript", extensions: []string{".js", ".jsx", ".mjs", ".cjs"}, grammar: grammar(javascript.Language), kinds: jsKinds, calls: jsCalls, assignments: jsAssign},
-	{name: "typescript", extensions: []string{".ts", ".mts", ".cts"}, grammar: grammar(typescript.LanguageTypescript), kinds: jsKinds, calls: jsCalls, assignments: jsAssign},
+	{name: "typescript", extensions: []string{".ts", ".mts", ".cts", ".vue", ".svelte"}, grammar: grammar(typescript.LanguageTypescript), kinds: jsKinds, calls: jsCalls, assignments: jsAssign},
 	{name: "typescript", extensions: []string{".tsx"}, grammar: grammar(typescript.LanguageTSX), kinds: jsKinds, calls: jsCalls, assignments: jsAssign},
 }
 

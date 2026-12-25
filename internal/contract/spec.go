@@ -2,6 +2,7 @@ package contract
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,8 +11,11 @@ import (
 )
 
 // Spec reads files that are not code: .proto, OpenAPI and the configuration of
-// the gateways Kong and Spring Cloud Gateway. It returns nothing for all others.
+// the gateways nginx, Kong and Spring Cloud Gateway. It returns nothing for all others.
 func Spec(path, text string) []Link {
+	if strings.Contains(text, "proxy_pass") && (strings.HasSuffix(path, ".conf") || strings.Contains(path, ".conf.") || strings.Contains(strings.ToLower(filepath.Base(path)), "nginx")) {
+		return nginx(text)
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".proto":
 		return Proto(text)
@@ -169,6 +173,68 @@ func springGateway(text string) []Link {
 			}
 		}
 	}
+}
+
+var (
+	location  = regexp.MustCompile(`(?m)^\s*location\s+(?:(=|~\*?|\^~)\s*)?(\S+)\s*\{`)
+	proxyPass = regexp.MustCompile(`(?m)^\s*proxy_pass\s+([^;\s]+)\s*;`)
+	rewrite   = regexp.MustCompile(`(?m)^\s*rewrite\s+\^?(/[^\s(]*)\(\S*\s+(/?)\$1\s`)
+	upstream  = regexp.MustCompile(`(?s)upstream\s+(\S+)\s*\{[^}]*?server\s+([\w.-]+)`)
+)
+
+// nginx reads the locations that go to another server.
+func nginx(text string) []Link {
+	servers := map[string]string{}
+	for _, m := range upstream.FindAllStringSubmatch(text, -1) {
+		servers[m[1]] = m[2]
+	}
+	var out []Link
+	for _, m := range location.FindAllStringSubmatchIndex(text, -1) {
+		// The block ends with its last bracket.
+		depth, end := 1, m[1]
+		for ; end < len(text) && depth > 0; end++ {
+			switch text[end] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+		}
+		block := text[m[1]:end]
+		pass := proxyPass.FindStringSubmatch(block)
+		if pass == nil {
+			continue
+		}
+		prefix, target := text[m[4]:m[5]], pass[1]
+		if m[2] >= 0 && text[m[2]] == '~' { // an expression: only its fixed beginning
+			prefix = strings.TrimPrefix(prefix, "^")
+			if i := strings.IndexAny(prefix, "([\\.*+?$|"); i >= 0 {
+				prefix = prefix[:i]
+			}
+			target, _, _ = strings.Cut(target, "$")
+		}
+		_, rest, _ := strings.Cut(target, "://")
+		host, uri, hasURI := strings.Cut(rest, "/")
+		host, _, _ = strings.Cut(host, ":")
+		if s, ok := servers[host]; ok {
+			host = s
+		}
+		host = strings.Trim(host, "${}") // a variable can say enough
+		l, ok := httpLink(Routes, "", prefix)
+		if host == "" || !ok && l.Path != "/" {
+			continue
+		}
+		l.To = l.Path
+		if hasURI {
+			l.To = "/" + uri
+		} else if r := rewrite.FindStringSubmatch(block); r != nil && strings.TrimSuffix(r[1], "/") == l.Path {
+			l.To = ""
+		}
+		l.To = strings.TrimSuffix(l.To, "/")
+		l.Host, l.Rule, l.Line = strings.ToLower(host), "nginx", 1+strings.Count(text[:m[4]], "\n")
+		out = append(out, l)
+	}
+	return out
 }
 
 // Through gives a use the path that it has behind a gateway.

@@ -6,7 +6,7 @@ role: uses
 call: [fetch, "$fetch"]
 receiver: ^(window|globalThis|self)?$
 path: ["0"]
-method: ["1.method", "=GET"]
+method: ["1.method", "=GET?"]
 ---
 id: js-clients
 languages: [javascript, typescript]
@@ -24,7 +24,7 @@ kind: http
 role: uses
 call: [axios, request, got, "$http", ajax]
 path: ["0.url", "0.uri", "0"]
-method: ["0.method", "1.method", "=GET"]
+method: ["0.method", "1.method", "=GET?"]
 ---
 id: angular-http
 languages: [javascript, typescript]
@@ -37,7 +37,7 @@ method: [name]
 ---
 id: python-clients
 languages: [python]
-needs: [requests, httpx, aiohttp]
+needs: [requests, httpx, aiohttp, locust]
 kind: http
 role: uses
 call: [get, post, put, delete, patch]
