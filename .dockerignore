@@ -1,0 +1,7 @@
+.git
+bin
+.venv
+**/.venv
+embed-server
+.idea
+.claude
