@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -10,8 +11,31 @@ import (
 
 var inName = regexp.MustCompile(`(?i)^(?:http|map|do|try)?_?(get|post|put|delete|patch|head|options)`)
 
+// Consts are the constants of a repository by their names.
+type Consts map[string][]source.Const
+
+// find looks up a name such as Topics.PAID. If more constants have the name,
+// the owner decides.
+func (cs Consts) find(name string) (string, bool) {
+	owner, last := cut(name)
+	_, owner = cut(owner)
+	var text string
+	found := false
+	for _, c := range cs[last] {
+		if c.Owner == owner {
+			return c.Value, true
+		}
+		if found && c.Value != text {
+			return "", false
+		}
+		text, found = c.Value, true
+	}
+	return text, found
+}
+
 // Extract finds the links in a file.
-func (rs Rules) Extract(f *source.File) []Link {
+func (rs Rules) Extract(f *source.File, consts Consts) []Link {
+	f.Outside = consts.find
 	var out []Link
 	add := func(l Link, r *Rule, line, symbol int) {
 		l.Rule, l.Line = r.ID, line
@@ -81,7 +105,7 @@ func (rs Rules) Extract(f *source.File) []Link {
 			}
 		}
 	}
-	return append(out, grpcLinks(f)...)
+	return append(append(out, grpcLinks(f)...), fileRoutes(f)...)
 }
 
 // handler is the name of the function that is given to a router.
@@ -116,6 +140,11 @@ func resolver(f *source.File, symbol, at int) func(source.Value) source.Value {
 			}
 			x, ok := f.Lookup(v.Ident, symbol, at)
 			if !ok || x.Ident == v.Ident {
+				if f.Outside != nil {
+					if text, ok := f.Outside(v.Ident); ok {
+						return source.Value{Known: true, Text: text, Call: -1}
+					}
+				}
 				break
 			}
 			if !x.Known && x.List == nil && x.Field == nil && x.Ident == "" {
@@ -289,4 +318,63 @@ func (r *Rule) group(f *source.File, receiver string, on, symbol, at, depth int)
 		}
 	}
 	return before
+}
+
+var (
+	verb  = regexp.MustCompile(`['"](GET|POST|PUT|PATCH|DELETE)['"]`)
+	group = regexp.MustCompile(`^\(.*\)$|^@`)
+)
+
+// fileRoutes finds the endpoints of Next.js, where the path of a file is the
+// path of the endpoint.
+func fileRoutes(f *source.File) []Link {
+	if f.Lang != "javascript" && f.Lang != "typescript" {
+		return nil
+	}
+	p := "/" + strings.TrimSuffix(f.Path, path.Ext(f.Path))
+	var out []Link
+	add := func(route, method, symbol string, line int) {
+		var parts []string
+		for s := range strings.SplitSeq(route, "/") {
+			if s != "" && !group.MatchString(s) {
+				if strings.HasPrefix(s, "[") {
+					s = "{}"
+				}
+				parts = append(parts, s)
+			}
+		}
+		if l, ok := httpLink(Provides, method, "/"+strings.Join(parts, "/")); ok {
+			l.Symbol, l.Line, l.Rule = symbol, line, "nextjs"
+			out = append(out, l)
+		}
+	}
+	if i := strings.LastIndex(p, "/pages/api/"); i >= 0 && strings.Contains(f.Text, "export default") {
+		route := strings.TrimSuffix(p[i+len("/pages"):], "/index")
+		symbol, line := "", 1
+		for _, s := range f.Symbols {
+			if s.Parent < 0 && (symbol == "" || strings.EqualFold(s.Name, "handler")) {
+				symbol, line = s.Full, s.Start
+			}
+		}
+		var seen []string
+		for _, m := range verb.FindAllStringSubmatch(f.Text, -1) {
+			if !slices.Contains(seen, m[1]) {
+				seen = append(seen, m[1])
+				add(route, m[1], symbol, line)
+			}
+		}
+		if len(seen) == 0 {
+			add(route, "", symbol, line)
+		}
+	}
+	if route, ok := strings.CutSuffix(p, "/route"); ok {
+		if i := strings.LastIndex(route, "/app/"); i >= 0 {
+			for _, s := range f.Symbols {
+				if s.Parent < 0 && methods[s.Name] {
+					add(route[i+len("/app"):], s.Name, s.Full, s.Start)
+				}
+			}
+		}
+	}
+	return out
 }

@@ -3,6 +3,7 @@ CREATE TABLE repo (
   name       text NOT NULL UNIQUE,
   root       text NOT NULL,             -- the folder on this computer
   version    text NOT NULL DEFAULT '',  -- of the program that read it
+  consts     text NOT NULL DEFAULT '',  -- hash of all constants
   indexed_at timestamptz
 );
 
@@ -16,6 +17,15 @@ CREATE TABLE file (
   test    boolean NOT NULL,
   UNIQUE (repo_id, path)
 );
+
+-- Constants, as other files use them in their endpoints and topics.
+CREATE TABLE const (
+  file_id bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  owner   text NOT NULL,
+  name    text NOT NULL,
+  value   text NOT NULL
+);
+CREATE INDEX const_file ON const (file_id);
 
 CREATE TABLE symbol (
   id         bigserial PRIMARY KEY,

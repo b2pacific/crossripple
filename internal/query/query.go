@@ -147,8 +147,13 @@ func (q Reader) byWords(ctx context.Context, text string, n int) ([]int64, error
 // byName finds the symbols that are named in the question.
 func (q Reader) byName(ctx context.Context, text string, n int) ([]int64, error) {
 	var names []string
+	short := len(strings.Fields(text)) <= 2
 	for w := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune(" \t\n,;:!?()[]{}\"'`#", r) }) {
 		if w = strings.Trim(w, "."); len(w) > 2 && !stop[strings.ToLower(w)] {
+			// In a sentence, "order" is a word. "createOrder" is a name.
+			if !short && len(chunk.Words(w)) == 1 {
+				continue
+			}
 			names = append(names, strings.ToLower(w))
 			if i := strings.LastIndexByte(w, '.'); i > 0 {
 				names = append(names, strings.ToLower(w[i+1:]))

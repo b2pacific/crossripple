@@ -3,13 +3,14 @@ package contract
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
 // Spec reads files that are not code: .proto, OpenAPI and the configuration of
-// the Kong gateway. It returns nothing for all others.
+// the gateways Kong and Spring Cloud Gateway. It returns nothing for all others.
 func Spec(path, text string) []Link {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".proto":
@@ -24,6 +25,8 @@ func Spec(path, text string) []Link {
 		return openAPI(text)
 	case strings.Contains(text, "services:") && strings.Contains(text, "routes:") && strings.Contains(text, "_format_version"):
 		return kong(text)
+	case strings.Contains(text, "gateway:") && strings.Contains(text, "predicates:"):
+		return springGateway(text)
 	}
 	return nil
 }
@@ -103,6 +106,71 @@ func kong(text string) []Link {
 	return out
 }
 
+// springGateway reads the routes of Spring Cloud Gateway.
+func springGateway(text string) []Link {
+	type routes []struct {
+		URI        string      `yaml:"uri"`
+		Predicates []yaml.Node `yaml:"predicates"`
+		Filters    []yaml.Node `yaml:"filters"`
+	}
+	type gateway struct {
+		Routes routes `yaml:"routes"`
+		Server struct {
+			Flux struct {
+				Routes routes `yaml:"routes"`
+			} `yaml:"webflux"`
+			MVC struct {
+				Routes routes `yaml:"routes"`
+			} `yaml:"webmvc"`
+		} `yaml:"server"`
+	}
+	var out []Link
+	// One file can have more documents, one for each profile.
+	for d := yaml.NewDecoder(strings.NewReader(text)); ; {
+		var doc struct {
+			Spring struct {
+				Cloud struct {
+					Gateway gateway `yaml:"gateway"`
+				} `yaml:"cloud"`
+			} `yaml:"spring"`
+		}
+		if d.Decode(&doc) != nil {
+			return out
+		}
+		g := doc.Spring.Cloud.Gateway
+		for _, r := range slices.Concat(g.Routes, g.Server.Flux.Routes, g.Server.MVC.Routes) {
+			_, host, _ := strings.Cut(r.URI, "://")
+			host, _, _ = strings.Cut(host, "/")
+			host, _, _ = strings.Cut(host, ":")
+			strip := 0
+			for _, f := range r.Filters {
+				if n, ok := strings.CutPrefix(f.Value, "StripPrefix="); ok {
+					strip, _ = strconv.Atoi(n)
+				}
+			}
+			for _, p := range r.Predicates {
+				paths, ok := strings.CutPrefix(p.Value, "Path=")
+				if !ok {
+					continue
+				}
+				for s := range strings.SplitSeq(paths, ",") {
+					l, ok := httpLink(Routes, "", strings.TrimSuffix(strings.TrimSpace(s), "/**"))
+					if !ok {
+						continue
+					}
+					parts := strings.Split(strings.Trim(l.Path, "/"), "/")
+					l.To = strings.Join(parts[min(max(strip, 0), len(parts)):], "/")
+					if l.To != "" {
+						l.To = "/" + l.To
+					}
+					l.Host, l.Line, l.Rule = host, p.Line, "spring-gateway"
+					out = append(out, l)
+				}
+			}
+		}
+	}
+}
+
 // Through gives a use the path that it has behind a gateway.
 func Through(use, route Link) (Link, bool) {
 	if use.Kind != HTTP || route.Role != Routes {
@@ -116,7 +184,7 @@ func Through(use, route Link) (Link, bool) {
 	if !ok || path == use.Path {
 		return use, false
 	}
-	use.Path, use.Open = path, false
+	use.Path, use.Open, use.Host = path, false, route.Host
 	use.Key = use.Method + " " + path
 	return use, true
 }

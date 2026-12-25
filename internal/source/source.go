@@ -3,7 +3,9 @@
 package source
 
 import (
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -71,10 +73,12 @@ type Var struct {
 	Value  Value
 	Symbol int
 	from   int
+	field  bool // of an object, as in s.client = …
 }
 
 // A File is what is known about one file.
 type File struct {
+	Path    string
 	Lang    string
 	Text    string
 	Symbols []Symbol
@@ -82,6 +86,8 @@ type File struct {
 	Vars    []Var
 	// Broken is set if parts of the file could not be understood.
 	Broken bool
+	// Outside finds the text of a name that another file defines.
+	Outside func(name string) (string, bool)
 }
 
 // Languages lists the names of the languages that Parse knows.
@@ -126,7 +132,7 @@ func Parse(path string, text []byte) *File {
 	}
 	tree := p.Parse(text, nil)
 	defer tree.Close()
-	r := &reader{l: l, text: text, file: &File{Lang: l.name, Text: string(text), Broken: tree.RootNode().HasError()}, calls: map[uintptr]int{}}
+	r := &reader{l: l, text: text, file: &File{Path: path, Lang: l.name, Text: string(text), Broken: tree.RootNode().HasError()}, calls: map[uintptr]int{}}
 	r.walk(tree.RootNode(), -1, -1, nil)
 	return r.file
 }
@@ -404,12 +410,12 @@ func (r *reader) assign(n *sitter.Node, symbol int) {
 		return
 	}
 	add := func(l, v *sitter.Node) {
-		name := r.str(l)
+		name, field := r.str(l), false
 		if i := strings.LastIndexByte(name, '.'); i >= 0 {
-			name = name[i+1:]
+			name, field = name[i+1:], true
 		}
 		if name != "" && len(name) < 100 {
-			r.file.Vars = append(r.file.Vars, Var{Name: name, Value: r.value(v), Symbol: symbol, from: offset(n.StartByte())})
+			r.file.Vars = append(r.file.Vars, Var{Name: name, Value: r.value(v), Symbol: symbol, from: offset(n.StartByte()), field: field})
 		}
 	}
 	if left.Kind() == "expression_list" || right.Kind() == "expression_list" { // Go
@@ -435,9 +441,8 @@ func (r *reader) assign(n *sitter.Node, symbol int) {
 // Lookup finds the value that a name has at a call: the last one that is given
 // to it before, in the same function or outside of all functions.
 func (f *File) Lookup(name string, symbol, before int) (Value, bool) {
-	if i := strings.LastIndexByte(name, '.'); i >= 0 {
-		name = name[i+1:]
-	}
+	full := name
+	name = name[strings.LastIndexByte(name, '.')+1:]
 	var found *Var
 	for i := range f.Vars {
 		v := &f.Vars[i]
@@ -460,9 +465,42 @@ func (f *File) Lookup(name string, symbol, before int) (Value, bool) {
 				return v.Value, true
 			}
 		}
+		// Fields can also be set by a function that is no method, and globals by
+		// any function.
+		global := f.Lang == "python" && strings.Contains(f.Text, "global "+name)
+		for i := range f.Vars {
+			if v := &f.Vars[i]; v.Name == name && (global || full != name && v.field) {
+				return v.Value, true
+			}
+		}
 		return Value{Call: -1}, false
 	}
 	return found.Value, true
+}
+
+var constant = regexp.MustCompile(`^[A-Z][A-Za-z0-9_]{2,}$`)
+
+// A Const is a name with a fixed text that other files can use.
+type Const struct{ Owner, Name, Value string }
+
+// Consts lists the constants of a file. The owner is the class, or the folder
+// for a language where that is the package.
+func (f *File) Consts() []Const {
+	var out []Const
+	for _, v := range f.Vars {
+		if !v.Value.Known || v.Value.Text == "" || len(v.Value.Text) > 300 || strings.Contains(v.Value.Text, "{}") || !constant.MatchString(v.Name) {
+			continue
+		}
+		owner := path.Base(path.Dir(f.Path))
+		if v.Symbol >= 0 {
+			if f.Symbols[v.Symbol].Kind != Class {
+				continue
+			}
+			owner = f.Symbols[v.Symbol].Name
+		}
+		out = append(out, Const{owner, v.Name, v.Value.Text})
+	}
+	return out
 }
 
 func (f *File) within(symbol, outer int) bool {

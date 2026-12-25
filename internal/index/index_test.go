@@ -64,3 +64,32 @@ func TestRun(t *testing.T) {
 		t.Error("it is gone already")
 	}
 }
+
+// A constant in one file changes what another file means.
+func TestConstants(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	storetest.Write(t, root, map[string]string{
+		"Topics.java": "class Topics { static final String PAID = \"paid\"; }",
+		"A.java":      "import org.springframework.kafka.annotation.KafkaListener;\nclass A { @KafkaListener(topics = Topics.PAID) void a() {} }",
+		"other.md":    "text",
+	})
+	key := func() (out string) {
+		if err := s.QueryRow(t.Context(), `SELECT coalesce(string_agg(key, ' '), '') FROM link`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	storetest.Index(t, s, "one", root)
+	if key() != "paid" {
+		t.Error(key())
+	}
+	storetest.Write(t, root, map[string]string{"Topics.java": "class Topics { static final String PAID = \"order-paid\"; }"})
+	storetest.Index(t, s, "one", root)
+	if key() != "order-paid" {
+		t.Error(key())
+	}
+	if res := storetest.Index(t, s, "one", root); res.Changed != 0 {
+		t.Errorf("%+v", res)
+	}
+}

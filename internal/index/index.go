@@ -3,6 +3,7 @@ package index
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,10 +17,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	ignore "github.com/sabhiram/go-gitignore"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/b2pacific/code-rag/internal/chunk"
 	"github.com/b2pacific/code-rag/internal/contract"
@@ -28,7 +29,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "1"
+const version = "2"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -44,6 +45,7 @@ type Result struct {
 type file struct {
 	path, hash, service string
 	text                string
+	changed             bool
 	code                *source.File
 	links               []contract.Link
 	chunks              []chunk.Chunk
@@ -67,9 +69,9 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	res := &Result{}
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var id int64
-		var before string
+		var before, constsBefore string
 		// The row is locked until the end, so two runs do not mix.
-		if err := tx.QueryRow(ctx, `INSERT INTO repo (name, root) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET root = $2 RETURNING id, version`, name, root).Scan(&id, &before); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO repo (name, root) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET root = $2 RETURNING id, version, consts`, name, root).Scan(&id, &before, &constsBefore); err != nil {
 			return err
 		}
 		had := map[string]string{}
@@ -82,21 +84,45 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 			return err
 		}
 		services := findServices(name, paths)
-		files, err := readAll(ctx, root, paths, func(f *file) bool {
-			f.service = services(f.path)
-			// The service is a part of the hash, as it can change without the file.
-			f.hash = sum(f.service + "\x00" + f.text)
-			return before != now || had[f.path] != f.hash
-		}, rules)
+		read := func(all bool) ([]*file, error) {
+			return readAll(ctx, root, paths, func(f *file) bool {
+				f.service = services(f.path)
+				// The service is a part of the hash, as it can change without the file.
+				f.hash = sum(f.service + "\x00" + f.text)
+				return all || had[f.path] != f.hash
+			})
+		}
+		files, err := read(before != now)
 		if err != nil {
 			return err
 		}
+		consts, constsNow, err := findConsts(ctx, tx, id, files)
+		if err != nil {
+			return err
+		}
+		if constsNow != constsBefore && before == now {
+			// A constant changed, so files that did not can mean something else.
+			if files, err = read(true); err != nil {
+				return err
+			}
+		}
+		parallel(files, func(f *file) {
+			if !f.changed {
+				return
+			}
+			if f.code != nil {
+				f.links = rules.Extract(f.code, consts)
+			} else {
+				f.links = contract.Spec(f.path, f.text)
+			}
+			f.chunks = chunk.File(f.path, f.text, f.code)
+		})
 		var gone []string
 		seen := map[string]bool{}
 		for _, f := range files {
 			seen[f.path] = true
 			res.Files++
-			if f.chunks == nil && f.code == nil && had[f.path] == f.hash && before == now {
+			if !f.changed {
 				continue
 			}
 			res.Changed++
@@ -124,7 +150,7 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 			FROM file f WHERE f.id = l.file_id AND l.repo_id = $1 AND l.symbol_id IS NULL AND l.symbol <> ''`, id); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE repo SET version = $2, indexed_at = now() WHERE id = $1`, id, now)
+		_, err = tx.Exec(ctx, `UPDATE repo SET version = $2, consts = $3, indexed_at = now() WHERE id = $1`, id, now, constsNow)
 		return err
 	})
 	if err != nil {
@@ -140,7 +166,11 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 func fingerprint(rules contract.Rules) string {
 	h := sha256.New()
 	for _, r := range rules {
-		fmt.Fprintf(h, "%+v\n", *r)
+		b, err := yaml.Marshal(r) // the values, and no addresses
+		if err != nil {
+			panic(err)
+		}
+		h.Write(b)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }
@@ -234,7 +264,7 @@ func findServices(repo string, paths []string) func(string) string {
 	}
 }
 
-func readAll(ctx context.Context, root string, paths []string, changed func(*file) bool, rules contract.Rules) ([]*file, error) {
+func readAll(ctx context.Context, root string, paths []string, changed func(*file) bool) ([]*file, error) {
 	// The folder can have links that lead out of it. Root does not follow them.
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -242,44 +272,79 @@ func readAll(ctx context.Context, root string, paths []string, changed func(*fil
 	}
 	defer dir.Close() //nolint:errcheck // only read
 	files := make([]*file, len(paths))
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, p := range paths {
+		files[i] = &file{path: p}
+	}
+	parallel(files, func(f *file) {
 		if ctx.Err() != nil {
-			break
+			return
 		}
-		slots <- struct{}{}
+		info, err := dir.Lstat(f.path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > Large {
+			return
+		}
+		b, err := dir.ReadFile(f.path)
+		if err != nil || bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
+			return
+		}
+		f.text = strings.ReplaceAll(strings.ToValidUTF8(string(b), ""), "\x00", "")
+		if f.changed = changed(f); !f.changed {
+			f.text = ""
+			return
+		}
+		f.code = source.Parse(f.path, []byte(f.text))
+	})
+	return slices.DeleteFunc(files, func(f *file) bool { return f.hash == "" }), ctx.Err()
+}
+
+func parallel(files []*file, do func(*file)) {
+	var wg sync.WaitGroup
+	next := make(chan *file)
+	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
-			defer func() { <-slots }()
-			info, err := dir.Lstat(p)
-			if err != nil || !info.Mode().IsRegular() || info.Size() > Large {
-				return
+			for f := range next {
+				do(f)
 			}
-			b, err := dir.ReadFile(p)
-			if err != nil || bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
-				return
-			}
-			f := &file{path: p, text: string(b)}
-			if !utf8.Valid(b) {
-				f.text = strings.ToValidUTF8(f.text, "")
-			}
-			f.text = strings.ReplaceAll(f.text, "\x00", "")
-			files[i] = f
-			if !changed(f) {
-				f.text = ""
-				return
-			}
-			f.code = source.Parse(p, []byte(f.text))
-			if f.code != nil {
-				f.links = rules.Extract(f.code)
-			} else {
-				f.links = contract.Spec(p, f.text)
-			}
-			f.chunks = chunk.File(p, f.text, f.code)
 		})
 	}
+	for _, f := range files {
+		next <- f
+	}
+	close(next)
 	wg.Wait()
-	return slices.DeleteFunc(files, func(f *file) bool { return f == nil }), ctx.Err()
+}
+
+// findConsts joins the constants of files that were read now with the ones that
+// are known from before.
+func findConsts(ctx context.Context, tx pgx.Tx, repo int64, files []*file) (contract.Consts, string, error) {
+	var all []source.Const
+	var same []string
+	for _, f := range files {
+		if !f.changed {
+			same = append(same, f.path)
+		} else if f.code != nil && !isTest(f.path) {
+			all = append(all, f.code.Consts()...)
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT c.owner, c.name, c.value FROM const c JOIN file f ON f.id = c.file_id WHERE f.repo_id = $1 AND f.path = ANY($2)`, repo, same)
+	if err != nil {
+		return nil, "", err
+	}
+	old, err := pgx.CollectRows(rows, pgx.RowToStructByPos[source.Const])
+	if err != nil {
+		return nil, "", err
+	}
+	all = append(all, old...)
+	slices.SortFunc(all, func(a, b source.Const) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Owner, b.Owner), strings.Compare(a.Value, b.Value))
+	})
+	out := contract.Consts{}
+	h := sha256.New()
+	for _, c := range all {
+		out[c.Name] = append(out[c.Name], c)
+		fmt.Fprintf(h, "%q %q %q\n", c.Owner, c.Name, c.Value)
+	}
+	return out, hex.EncodeToString(h.Sum(nil)[:16]), nil
 }
 
 func isTest(p string) bool {
@@ -320,7 +385,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 	if err != nil {
 		return err
 	}
-	var fileRows, symbolRows, callRows, linkRows, chunkRows [][]any
+	var fileRows, constRows, symbolRows, callRows, linkRows, chunkRows [][]any
 	for i, f := range files {
 		id := fileID + int64(i)
 		lang := ""
@@ -328,6 +393,11 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		byName := map[string]int64{}
 		if f.code != nil {
 			lang = f.code.Lang
+			if !isTest(f.path) {
+				for _, c := range f.code.Consts() {
+					constRows = append(constRows, []any{id, c.Owner, c.Name, c.Value})
+				}
+			}
 			for j, y := range f.code.Symbols {
 				symbolRows = append(symbolRows, []any{symbolID + int64(j), id, repo, y.Kind, y.Name, y.Full, y.Signature, y.Start, y.End})
 				if _, ok := byName[y.Full]; !ok {
@@ -370,6 +440,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		rows    [][]any
 	}{
 		{"file", []string{"id", "repo_id", "path", "hash", "lang", "service", "test"}, fileRows},
+		{"const", []string{"file_id", "owner", "name", "value"}, constRows},
 		{"symbol", []string{"id", "file_id", "repo_id", "kind", "name", "full_name", "signature", "start_line", "end_line"}, symbolRows},
 		{"call", []string{"file_id", "symbol_id", "name", "receiver", "line"}, callRows},
 		{"link", []string{"file_id", "repo_id", "symbol_id", "symbol", "kind", "role", "key", "method", "path", "host", "open", "target", "line", "rule"}, linkRows},

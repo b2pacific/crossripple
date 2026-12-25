@@ -71,7 +71,11 @@ func grpcLinks(f *source.File) []Link {
 				on = v.Call
 			}
 		}
-		if s := client(f, on, 0); s != "" && !strings.HasPrefix(c.Name, "with") && !javaStub.MatchString(c.Name) {
+		s := client(f, on, 0)
+		if s == "" {
+			s = declared(f, c.Receiver)
+		}
+		if s != "" && !strings.HasPrefix(c.Name, "with") && !javaStub.MatchString(c.Name) {
 			add(grpcLink(Uses, s, strings.TrimSuffix(c.Name, "Async")), c.Line, c.Symbol)
 		}
 	}
@@ -127,7 +131,33 @@ func client(f *source.File, call, depth int) string {
 		}
 	case "javascript", "typescript":
 		if len(c.Args.List) >= 2 && c.Args.List[1].Call >= 0 && strings.Contains(strings.ToLower(f.Calls[c.Args.List[1].Call].Name), "insecure") {
-			return c.Name
+			return strings.TrimSuffix(c.Name, "Client")
+		}
+	}
+	return ""
+}
+
+var types = map[string]*regexp.Regexp{
+	"go":     regexp.MustCompile(`(\w+)\s+\w+\.(\w+)Client\b`),
+	"java":   regexp.MustCompile(`(\w+)Grpc\.\w+Stub\s+(\w+)`),
+	"csharp": regexp.MustCompile(`(\w+)\.(\w+)Client\s+(\w+)`),
+}
+
+// declared is the service of a field or parameter whose type is a client.
+func declared(f *source.File, receiver string) string {
+	_, name := cut(receiver)
+	re := types[f.Lang]
+	if re == nil || name == "" || !strings.Contains(f.Text, name) {
+		return ""
+	}
+	for _, m := range re.FindAllStringSubmatch(f.Text, -1) {
+		switch {
+		case f.Lang == "go" && m[1] == name:
+			return m[2]
+		case f.Lang == "java" && m[2] == name:
+			return m[1]
+		case f.Lang == "csharp" && m[3] == name && m[1] == m[2]:
+			return m[1]
 		}
 	}
 	return ""

@@ -141,6 +141,13 @@ func plain(s string) string {
 	return s
 }
 
+// named says whether a host is the one of a service. The folder of a service
+// often has the name of the project in front.
+func named(service, host string) bool {
+	s := plain(service)
+	return s == host || len(host) > 3 && strings.HasSuffix(s, host)
+}
+
 func (g *Graph) join() {
 	services := map[string]bool{}
 	// A provider can only fit if the last part of its path does.
@@ -166,15 +173,19 @@ func (g *Graph) join() {
 			routes = append(routes, l)
 		}
 	}
+	known := func(host string) bool {
+		for s := range services {
+			if s == host || len(host) > 3 && strings.HasSuffix(s, host) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, u := range g.Links {
 		if u.Role != string(contract.Uses) {
 			continue
 		}
-		host := plain(u.Host)
-		if host == "localhost" || u.Host == "127" {
-			host = ""
-		}
-		if host != "" && !services[host] && strings.Contains(u.Host, ".") {
+		if h := plain(u.Host); h != "" && h != "localhost" && !known(h) && strings.Contains(u.Host, ".") {
 			g.Outside = append(g.Outside, u)
 			continue
 		}
@@ -187,7 +198,22 @@ func (g *Graph) join() {
 					if sure == 0 || p.Test && !u.Test {
 						continue
 					}
-					found = append(found, Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how})
+					m := Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how}
+					host := plain(c.Host)
+					if host == "localhost" || c.Host == "127" {
+						host = ""
+					}
+					switch {
+					case host != "" && (named(p.Service, host) || named(p.Repo, host)):
+						m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
+					case host != "" && known(host):
+						continue // it goes to another one
+					case host != "":
+						m.Sure *= 0.6
+					case p.Repo == u.Repo && p.Service == u.Service && u.Kind == contract.HTTP && !u.c.Open:
+						m.Sure *= 0.9 // possible, as a page can come with its server
+					}
+					found = append(found, m)
 				}
 			}
 		}
@@ -210,19 +236,6 @@ func (g *Graph) join() {
 				}
 			}
 		}
-		for i := range found {
-			m := &found[i]
-			switch p := m.Provider; {
-			case host != "" && (plain(p.Service) == host || plain(p.Repo) == host):
-				m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
-			case host != "" && services[host]:
-				m.Sure = 0 // it goes to another one
-			case host != "":
-				m.Sure *= 0.6
-			case p.Repo == u.Repo && p.Service == u.Service && u.Kind == contract.HTTP && !u.c.Open:
-				m.Sure *= 0.9 // possible, as a page can come with its server
-			}
-		}
 		found = slices.DeleteFunc(found, func(m Match) bool {
 			return strings.HasSuffix(m.Provider.Key, "/*") && slices.ContainsFunc(found, func(o Match) bool {
 				return !strings.HasSuffix(o.Provider.Key, "/*") && o.Provider.Repo == m.Provider.Repo && o.Provider.Service == m.Provider.Service
@@ -233,6 +246,11 @@ func (g *Graph) join() {
 			best = max(best, m.Sure)
 		}
 		found = slices.DeleteFunc(found, func(m Match) bool { return m.Sure < 0.4 || m.Sure < best-0.05 })
+		// Copies of a project can be in the index, such as an old one. The provider
+		// in the same repository is the one that is meant.
+		if home := slices.ContainsFunc(found, func(m Match) bool { return m.Provider.Repo == u.Repo && m.Provider.Service != u.Service }); home {
+			found = slices.DeleteFunc(found, func(m Match) bool { return m.Provider.Repo != u.Repo })
+		}
 		// More programs with the same endpoint: it can be any of them.
 		who := map[string]bool{}
 		for _, m := range found {
@@ -259,6 +277,9 @@ func (g *Graph) join() {
 		}
 	}
 }
+
+// Uses are the uses of a provider.
+func (g *Graph) Uses(l *Link) []Match { return g.uses[l] }
 
 // An Edge says that one program depends on another.
 type Edge struct {

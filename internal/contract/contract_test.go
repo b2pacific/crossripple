@@ -100,7 +100,24 @@ func TestExtract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	consts := Consts{"PAID": {{Owner: "Topics", Name: "PAID", Value: "order-paid"}, {Owner: "States", Name: "PAID", Value: "paid"}}}
 	for name, tc := range map[string]struct{ path, src, want string }{
+		"constant of another file": {"A.java", `import org.springframework.kafka.annotation.KafkaListener;
+class A { @KafkaListener(topics = Topics.PAID) void a() {}
+  @KafkaListener(topics = PAID) void b() {} }`, "2 uses order-paid in A.a"},
+		"next pages": {"web/pages/api/items/[id]/index.ts", `const handler = async (req, res) => { switch (req.method) { case 'GET': return; case 'POST': return; } };
+export default wrap(handler);`, "1 provides GET /api/items/{} in handler\n1 provides POST /api/items/{} in handler"},
+		"next app": {"src/app/(shop)/api/items/[...all]/route.ts", "export async function GET() {}\nfunction help() {}", "1 provides GET /api/items/{} in GET"},
+		"grpc fields go": {"a.go", `package a
+import "google.golang.org/grpc"
+type S struct { cart pb.CartClient; stock pb.StockClient }
+func main() { svc.money = pb.NewMoneyClient(c) }
+func (s *S) f() { s.cart.GetCart(ctx, nil); s.money.Convert(ctx, nil) }`, "5 uses Cart/GetCart in S.f\n5 uses Money/Convert in S.f"},
+		"grpc fields java": {"A.java", `import io.grpc.Channel;
+class A { private final CartGrpc.CartBlockingStub carts; void f() { carts.getCart(r); } }`, "2 uses Cart/GetCart in A.f"},
+		"grpc ts": {"a.ts", `import { ChannelCredentials } from '@grpc/grpc-js';
+const client = new CartServiceClient(ADDR, ChannelCredentials.createInsecure());
+const f = () => client.getCart({}, cb);`, "3 uses CartService/GetCart in f"},
 		"spring": {"A.java", `import org.springframework.web.client.RestTemplate; import org.springframework.web.reactive.function.client.WebClient;
 @RestController
 @RequestMapping({"/orders", "/v2/orders"})
@@ -232,7 +249,7 @@ const client = new shop.Cart(addr, grpc.credentials.createInsecure());
 client.getCart({}, cb);`, `2 provides Money/Convert
 4 uses Cart/GetCart`},
 	} {
-		if got := links(rules.Extract(source.Parse(tc.path, []byte(tc.src)))); got != tc.want {
+		if got := links(rules.Extract(source.Parse(tc.path, []byte(tc.src)), consts)); got != tc.want {
 			t.Errorf("%s:\n%s\n\nwant:\n%s", name, got, tc.want)
 		}
 	}
