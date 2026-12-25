@@ -70,6 +70,12 @@ func (r *reader) value(n *sitter.Node) Value {
 		v := unknown()
 		v.Ident = short(r.str(n), 200)
 		return v
+	case "subscript": // app.config["ORDERS_URL"]
+		if m := setting.FindStringSubmatch(r.str(n)); m != nil {
+			v := unknown()
+			v.Ident = m[1]
+			return v
+		}
 	case "array", "list", "tuple", "element_value_array_initializer", "array_initializer", "initializer_expression":
 		v := unknown()
 		for _, c := range children(n) {
@@ -132,6 +138,9 @@ func (r *reader) known(v Value, at *sitter.Node) Value {
 	if x, ok := r.file.Lookup(v.Ident, symbol, offset(at.StartByte())); ok && x.Known {
 		return x
 	}
+	if s, ok := r.settings[v.Ident[strings.LastIndexByte(v.Ident, '.')+1:]]; ok {
+		return text(s)
+	}
 	return v
 }
 
@@ -147,6 +156,10 @@ func (r *reader) made(n *sitter.Node) Value {
 		x := r.known(c.Args.List[0], n)
 		return x, x.Known
 	}
+	if s, ok := r.settings[c.Name+"()"]; ok && (c.Receiver == "" || c.Receiver == "this") {
+		v.Text, v.Known = s, true
+		return v
+	}
 	switch c.Name {
 	case "Sprintf", "format", "Format", "formatted":
 		x, ok := first()
@@ -160,7 +173,22 @@ func (r *reader) made(n *sitter.Node) Value {
 			ok = x.Known
 		}
 		if ok {
-			v.Text, v.Known = holes.ReplaceAllString(verbs.ReplaceAllString(x.Text, "{}"), "{}"), true
+			args := c.Args.List
+			if len(args) > 0 && args[0].Known && args[0].Text == x.Text {
+				args = args[1:]
+			}
+			// The values are put in where they are known, such as the default of a host.
+			i := 0
+			v.Text = holes.ReplaceAllStringFunc(verbs.ReplaceAllString(x.Text, "{}"), func(string) string {
+				i++
+				if i <= len(args) {
+					if a := r.known(args[i-1], n); a.Known && a.Text != "" {
+						return a.Text
+					}
+				}
+				return "{}"
+			})
+			v.Known = true
 		}
 	case "URL", "Uri", "URI", "create", "fromHttpUrl", "fromUriString", "encodeURI", "parse", "valueOf", "String", "TrimSuffix", "url":
 		if x, ok := first(); ok {
@@ -175,6 +203,63 @@ func (r *reader) made(n *sitter.Node) Value {
 		}
 	}
 	return v
+}
+
+var (
+	setting  = regexp.MustCompile(`^\S*config\[["'](\w+)["']\]$`)
+	configs  = regexp.MustCompile(`config\[["'](\w+)["']\]\s*=\s*\(?\s*f?["'](https?://[^"']*|/[^"']*)["']`)
+	injected = regexp.MustCompile(`@Value\(\s*"([^"]*)"\s*\)\s*(?:(?:private|public|protected|final|static)\s+)*String\s+(\w+)`)
+	defaults = regexp.MustCompile(`\$\{[^{}:]*(?::([^{}]*))?\}`)
+	builder  = regexp.MustCompile(`\b(\w*(?:[uU][rR][lLiI]|[eE]ndpoint|[tT]opic|[qQ]ueue)\w*)\s*\([^(){}]*\)[^;{}()]*\{`)
+	built    = regexp.MustCompile(`"(https?://[^"\s]*)"((?:\s*,\s*\w+)*)|\breturn "([^"\s]+)"`)
+)
+
+// findSettings looks for addresses and names that are set in one place and used
+// in another, also further up: injected settings, the configuration of an
+// application, and small functions that only build an address.
+func findSettings(lang, s string) map[string]string {
+	out := map[string]string{}
+	switch lang {
+	case "python":
+		for _, m := range configs.FindAllStringSubmatch(s, -1) {
+			out[m[1]] = holes.ReplaceAllString(m[2], "{}")
+		}
+	case "java":
+		for _, m := range injected.FindAllStringSubmatch(s, -1) {
+			out[m[2]] = defaults.ReplaceAllStringFunc(m[1], func(x string) string {
+				if d := defaults.FindStringSubmatch(x); d[1] != "" {
+					return d[1]
+				}
+				return "{}"
+			})
+		}
+	}
+	if lang == "python" {
+		return out
+	}
+	for _, m := range builder.FindAllStringSubmatchIndex(s, -1) {
+		body := s[m[1]:min(len(s), m[1]+800)]
+		if i := strings.Index(body, "\n}"); i >= 0 {
+			body = body[:i]
+		}
+		if all := built.FindAllStringSubmatch(body, -1); all != nil {
+			last := all[len(all)-1]
+			name := s[m[2]:m[3]]
+			if _, ok := out[name+"()"]; !ok {
+				args := strings.Split(last[2], ",")
+				i := 0
+				out[name+"()"] = holes.ReplaceAllStringFunc(verbs.ReplaceAllString(last[1]+last[3], "{}"), func(string) string {
+					if i++; i < len(args) { // the first part is what stands before the first comma
+						if v := out[strings.TrimSpace(args[i])]; v != "" {
+							return v
+						}
+					}
+					return "{}"
+				})
+			}
+		}
+	}
+	return out
 }
 
 func (r *reader) symbolAt(n *sitter.Node) int {

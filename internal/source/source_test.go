@@ -96,7 +96,7 @@ function top 9-9
 -: os . getenv(STOCK, http://stock)
 Shop.show: client . get(http://stock/items/{})
 Shop.show: requests . post({}/y, json={a=1})
-Shop.show: requests . put({}/z/{})
+Shop.show: requests . put(http://stock/z/{})
 Shop.show: "{}/z/{}" . format(~URL, ~id)`},
 		{"a.go", `package a
 const base = "http://stock"

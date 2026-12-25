@@ -42,6 +42,7 @@ type Match struct {
 	Provider *Link   `json:"provider"`
 	Sure     float64 `json:"sure"` // from 0 to 1
 	Why      string  `json:"why"`
+	via      *Link   // the route of a gateway
 }
 
 // A Graph is how the programs depend on each other.
@@ -131,9 +132,12 @@ func (q Reader) methods(ctx context.Context, g *Graph) error {
 
 func plain(s string) string {
 	s = strings.ToLower(s)
+	if s == "localhost" {
+		return s
+	}
 	s, _, _ = strings.Cut(s, ".")
 	s = strings.NewReplacer("-", "", "_", "").Replace(s)
-	for _, end := range []string{"service", "svc", "api", "server", "backend"} {
+	for _, end := range []string{"host", "addr", "url", "upstream", "service", "svc", "api", "server", "backend"} {
 		if t := strings.TrimSuffix(s, end); t != "" {
 			s = t
 		}
@@ -193,13 +197,17 @@ func (g *Graph) join() {
 		if u.Role != string(contract.Uses) {
 			continue
 		}
-		if h := plain(u.Host); h != "" && h != "localhost" && !known(h) && strings.Contains(u.Host, ".") {
+		h := plain(u.Host)
+		if u.Rule == contract.Address && h != "" && !known(h) {
+			continue
+		}
+		if h != "" && h != "localhost" && !known(h) && strings.Contains(u.Host, ".") {
 			g.Outside = append(g.Outside, u)
 			continue
 		}
 		var found []Match
 		var loose []contract.Link
-		try := func(c contract.Link, most float64, how string) {
+		try := func(c contract.Link, most float64, how string, via *Link) {
 			host := plain(c.Host)
 			if host == "localhost" || c.Host == "127" {
 				host = ""
@@ -214,7 +222,7 @@ func (g *Graph) join() {
 					if sure == 0 || p.Test && !u.Test {
 						continue
 					}
-					m := Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how}
+					m := Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how, via: via}
 					switch {
 					case right:
 						m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
@@ -229,7 +237,7 @@ func (g *Graph) join() {
 				}
 			}
 		}
-		try(u.c, 1, "")
+		try(u.c, 1, "", nil)
 		// "/pets" + rest: the rest can be nothing, a query or one more part.
 		if short, ok := strings.CutSuffix(u.c.Path, "{}"); ok && !strings.HasSuffix(short, "/") {
 			for _, p := range []string{short, short + "/{}"} {
@@ -239,12 +247,12 @@ func (g *Graph) join() {
 			}
 		}
 		for _, c := range loose {
-			try(c, 0.8, ", if the unknown end of the path is left out")
+			try(c, 0.8, ", if the unknown end of the path is left out", nil)
 		}
 		for _, r := range routes {
 			for _, c := range append([]contract.Link{u.c}, loose...) {
 				if c, ok := contract.Through(c, r.c); ok {
-					try(c, 0.95, " behind the gateway")
+					try(c, 0.95, " behind the gateway", r)
 				}
 			}
 		}
@@ -274,7 +282,7 @@ func (g *Graph) join() {
 				found[i].Why += fmt.Sprintf(", but %d services have it", len(who))
 			}
 		}
-		if len(found) == 0 {
+		if len(found) == 0 && u.Rule != contract.Address {
 			g.Lost = append(g.Lost, u)
 		}
 		for _, m := range found {
@@ -305,44 +313,50 @@ type Edge struct {
 // Services joins the matches of each two programs.
 func (g *Graph) Services() []Edge {
 	at := map[[3]string]*Edge{}
-	for _, m := range g.Matches {
-		if m.Use.Test || m.Use.Service == m.Provider.Service && m.Use.Repo == m.Provider.Repo {
-			continue
+	add := func(from, to *Link, service, key string, sure float64) {
+		if from.Test || from.Service == service && from.Repo == to.Repo {
+			return
 		}
-		k := [3]string{m.Use.Service, m.Provider.Service, m.Use.Kind}
+		k := [3]string{from.Service, service, from.Kind}
 		e := at[k]
 		if e == nil {
 			e = &Edge{From: k[0], To: k[1], Kind: k[2]}
 			at[k] = e
 		}
-		if key := m.Provider.Key; !slices.Contains(e.Keys, key) {
+		if !slices.Contains(e.Keys, key) {
 			e.Keys = append(e.Keys, key)
 		}
-		e.Sure = max(e.Sure, m.Sure)
+		e.Sure = max(e.Sure, sure)
 	}
-	// A gateway needs the services that it sends requests to.
-	for _, r := range g.Links {
-		if r.Role != string(contract.Routes) || r.Host == "" {
+	for _, m := range g.Matches {
+		add(m.Use, m.Provider, m.Provider.Service, m.Provider.Key, m.Sure)
+		if m.via != nil {
+			add(m.Use, m.via, m.via.Service, "route "+m.via.c.Path, m.Sure)
+		}
+	}
+	// An address can name a service without an endpoint that is known: a gateway
+	// that sends requests there, or a call that no endpoint was found for.
+	for _, l := range g.Links {
+		route := l.Role == string(contract.Routes)
+		if l.Kind != contract.HTTP || l.Host == "" || !route && (l.Role != string(contract.Uses) || len(g.providers[l]) > 0) {
 			continue
 		}
-		to := map[string]bool{}
-		for _, l := range g.Links {
-			if l.Repo == r.Repo && l.Service != r.Service && named(l.Service, plain(r.Host)) {
-				to[l.Service] = true
+		var to *Link
+		for _, o := range g.Links {
+			if o.Repo == l.Repo && named(o.Service, plain(l.Host)) {
+				if to != nil && to.Service != o.Service {
+					to = nil
+					break
+				}
+				to = o
 			}
 		}
-		if len(to) != 1 {
-			continue
-		}
-		for s := range to {
-			k := [3]string{r.Service, s, contract.HTTP}
-			if at[k] == nil {
-				at[k] = &Edge{From: k[0], To: k[1], Kind: k[2]}
-			}
-			at[k].Sure = 1
-			if key := "route " + r.c.Path; !slices.Contains(at[k].Keys, key) {
-				at[k].Keys = append(at[k].Keys, key)
-			}
+		switch {
+		case to == nil:
+		case route:
+			add(l, to, to.Service, "route "+l.c.Path, 1)
+		default:
+			add(l, to, to.Service, "address "+l.Host, 0.5)
 		}
 	}
 	out := make([]Edge, 0, len(at))

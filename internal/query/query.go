@@ -135,7 +135,7 @@ func (q Reader) byWords(ctx context.Context, text string, n int) ([]int64, error
 	rows, err := q.Store.Query(ctx, `WITH mine AS MATERIALIZED (SELECT id FROM repo WHERE $2::text[] IS NULL OR name = ANY($2)),
 		size AS (SELECT greatest(count(*), 1)::float8 AS n FROM chunk WHERE repo_id IN (SELECT id FROM mine)),
 		term AS (SELECT DISTINCT plainto_tsquery('english', t) AS q FROM unnest($1::text[]) t),
-		weight AS (SELECT q, ln(1 + size.n / (1 + (SELECT count(*) FROM chunk c WHERE c.words @@ q AND c.repo_id IN (SELECT id FROM mine)))) AS w FROM term, size WHERE numnode(q) > 0)
+		weight AS MATERIALIZED (SELECT q, ln(1 + size.n / (1 + (SELECT count(*) FROM chunk c WHERE c.words @@ q AND c.repo_id IN (SELECT id FROM mine)))) AS w FROM term, size WHERE numnode(q) > 0)
 		SELECT c.id FROM weight JOIN chunk c ON c.words @@ q WHERE c.repo_id IN (SELECT id FROM mine)
 		GROUP BY c.id ORDER BY sum(w * w * ts_rank('{0.1,0.35,0.35,1}', c.words, q, 1)) DESC, c.id LIMIT $3`, terms, q.Repos, n)
 	if err != nil {

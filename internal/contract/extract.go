@@ -105,7 +105,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			}
 		}
 	}
-	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f)) {
+	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f), addresses(f, out)) {
 		same := func(x Link) bool {
 			return x.Kind == l.Kind && x.Role == l.Role && x.Key == l.Key && x.Symbol == l.Symbol
 		}
@@ -391,6 +391,65 @@ func fileRoutes(f *source.File) []Link {
 	}
 	return out
 }
+
+// addresses finds the addresses of other programs that no rule used. They go to
+// a client that is made in another place.
+func addresses(f *source.File, have []Link) []Link {
+	var out []Link
+	add := func(v source.Value, line, symbol int) {
+		if !v.Known || !strings.HasPrefix(v.Text, "http://") && !strings.HasPrefix(v.Text, "https://") {
+			return
+		}
+		l, _ := httpLink(Uses, "", v.Text)
+		if l.Host == "" || l.Host == "localhost" || slices.ContainsFunc(slices.Concat(have, out), func(x Link) bool { return x.Host == l.Host }) {
+			return
+		}
+		l.Rule, l.Line = Address, line
+		if symbol >= 0 {
+			l.Symbol = f.Symbols[symbol].Full
+		}
+		out = append(out, l)
+	}
+	// A path below a base that is not known, given to something as its "url". It
+	// counts only if there is such an endpoint.
+	path := func(name string, v source.Value, line, symbol int) {
+		if !v.Known || !strings.HasPrefix(v.Text, "{}/") && !strings.HasPrefix(v.Text, "http://{}/") || !urlName.MatchString(name) {
+			return
+		}
+		l, ok := httpLink(Uses, "", v.Text)
+		if !ok || slices.ContainsFunc(slices.Concat(have, out), func(x Link) bool { return x.Path == l.Path }) {
+			return
+		}
+		l.Rule, l.Line = Address, line
+		if symbol >= 0 {
+			l.Symbol = f.Symbols[symbol].Full
+		}
+		out = append(out, l)
+	}
+	for _, v := range f.Vars {
+		line := 1
+		if v.Symbol >= 0 {
+			line = f.Symbols[v.Symbol].Start
+		}
+		add(v.Value, line, v.Symbol)
+		path(v.Name, v.Value, line, v.Symbol)
+	}
+	for _, c := range f.Calls {
+		for _, v := range c.Args.List {
+			add(v, c.Line, c.Symbol)
+		}
+		for k, v := range c.Args.Named {
+			add(v, c.Line, c.Symbol)
+			path(k, v, c.Line, c.Symbol)
+		}
+	}
+	return out
+}
+
+var urlName = regexp.MustCompile(`(?i)(url|uri|endpoint)$`)
+
+// Address is the rule of a use for which only the address is known.
+const Address = "address"
 
 var (
 	kiotaPath   = regexp.MustCompile(`"\{\+baseurl\}(/[^"]*?)(?:\{[?&][^"]*)?"`)

@@ -120,6 +120,21 @@ func (s *S) f() { s.cart.GetCart(ctx, nil); s.money.Convert(ctx, nil) }`, "5 use
 class A { private final CartGrpc.CartBlockingStub carts; void f() { carts.getCart(r); } }`, "2 uses Cart/GetCart in A.f"},
 		"grpc short stub java": {"A.java", `import io.grpc.Channel;
 class A { private final CartServiceBlockingStub carts; void f() { carts.getCart(r); } }`, "2 uses CartService/GetCart in A.f"},
+		"settings": {"A.java", `import org.springframework.web.client.RestTemplate;
+class A {
+  A(@Value("http://${BALANCES}/balances") String balancesUri, @Value("${stock.host:stock}") String stock) { this.balancesUri = balancesUri; }
+  void f() { String u = balancesUri + "/" + id; restTemplate.getForObject(u, X.class); restTemplate.getForObject("http://" + stock + "/items", X.class); }
+  void g() { restTemplate.getForObject(catalogURL() + id, X.class); }
+  private String catalogURL() { String url = String.format("http://%s:%s/catalog/", stock, port); return url; }
+}`, "4 uses GET /balances/{} open in A.f\n4 uses GET /items @stock in A.f\n5 uses GET /catalog/{} @stock in A.g"},
+		"flask config": {"a.py", `import requests
+def show(): requests.get(f'{app.config["BALANCES_URI"]}/{account}')
+app.config["BALANCES_URI"] = 'http://{}/balances'.format(os.environ.get('BALANCES'))
+`, "2 uses GET /balances/{} open in show"},
+		"address": {"a.py", `CART = os.getenv('CART_HOST', 'cart')
+helper = Helper('http://{}:8080/x'.format(CART), "http://stock/items")
+ask(ApiRequest(url=f"{BASE}/contacts/{user}", title=f"{a}/b"))
+`, "2 uses ANY /x @cart\n2 uses ANY /items @stock\n3 uses ANY /contacts/{} open"},
 		"vue": {"A.vue", "<template>é</template>\n<script setup lang=\"ts\">\nconst load = async () => {\n  await fetch(`/api/items/${id}`)\n}\n</script>\n<style>a { b: c }</style>", "4 uses GET /api/items/{} in load"},
 		"generated ts": {"a.ts", `class OrdersApi { create() { return this.execute<Order>({ method: 'POST', uri: this.basePath + '/orders' }, 'Order'); } }
 fastify.route({ method: 'GET', url: '/x', handler });`, "1 uses POST /orders open in OrdersApi.create"},

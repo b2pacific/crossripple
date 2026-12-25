@@ -131,6 +131,9 @@ func httpLink(role Role, method, raw string) (Link, bool) {
 	var ok bool
 	l.Path, l.Host, l.Open, ok = Path(raw)
 	l.Key = l.Method + " " + l.Path
+	if role == Provides && strings.HasPrefix(raw, "/") && l.Path != "" { // "/{name}" below a base path
+		ok = true
+	}
 	return l, ok
 }
 

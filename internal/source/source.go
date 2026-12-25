@@ -136,7 +136,7 @@ func Parse(path string, text []byte) *File {
 	}
 	tree := p.Parse(text, nil)
 	defer tree.Close()
-	r := &reader{l: l, text: text, file: &File{Path: path, Lang: l.name, Text: whole, Broken: tree.RootNode().HasError()}, calls: map[uintptr]int{}}
+	r := &reader{l: l, text: text, file: &File{Path: path, Lang: l.name, Text: whole, Broken: tree.RootNode().HasError()}, calls: map[uintptr]int{}, settings: findSettings(l.name, whole)}
 	r.walk(tree.RootNode(), -1, -1, nil)
 	return r.file
 }
@@ -164,6 +164,8 @@ type reader struct {
 	file  *File
 	calls map[uintptr]int
 	depth int
+	// settings are texts by the name that code uses for them.
+	settings map[string]string
 }
 
 func (r *reader) str(n *sitter.Node) string {
