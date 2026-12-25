@@ -1,0 +1,66 @@
+package index_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/b2pacific/code-rag/internal/storetest"
+)
+
+func TestRun(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	secret := filepath.Join(t.TempDir(), "secret.go")
+	storetest.Write(t, filepath.Dir(secret), map[string]string{"secret.go": "package secret"})
+	storetest.Write(t, root, map[string]string{
+		"a.go":                    "package a\n\nfunc One() { Two() }\n",
+		"b.go":                    "package a\n\nfunc Two() {}\n",
+		"node_modules/x/index.js": "x()",
+		"image.txt":               "a\x00b",
+		"bad.md":                  "caf\xe9 text for a search",
+		"huge.json":               strings.Repeat("x", 2<<20),
+		"private/key.txt":         "do not read this",
+		".ragignore":              "private/\n",
+		".env":                    "PASSWORD=x",
+	})
+	if err := os.Symlink(secret, filepath.Join(root, "link.go")); err != nil {
+		t.Fatal(err)
+	}
+	paths := func() string {
+		var out string
+		if err := s.QueryRow(t.Context(), `SELECT string_agg(path, ' ' ORDER BY path COLLATE "C") FROM file`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	res := storetest.Index(t, s, "one", root)
+	if got := paths(); got != ".ragignore a.go b.go bad.md" || res.Changed != 4 {
+		t.Fatalf("%q %+v", got, res)
+	}
+	if res = storetest.Index(t, s, "one", root); res.Changed != 0 || res.Removed != 0 || res.Files != 4 {
+		t.Errorf("nothing changed: %+v", res)
+	}
+	storetest.Write(t, root, map[string]string{"a.go": "package a\n\nfunc Three() {}\n"})
+	if err := os.Remove(filepath.Join(root, "b.go")); err != nil {
+		t.Fatal(err)
+	}
+	if res = storetest.Index(t, s, "one", root); res.Changed != 1 || res.Removed != 1 {
+		t.Errorf("one changed and one removed: %+v", res)
+	}
+	// Nothing of the old files is left.
+	var symbols, calls, orphans int
+	if err := s.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM symbol), (SELECT count(*) FROM call), (SELECT count(*) FROM chunk WHERE file_id NOT IN (SELECT id FROM file))`).Scan(&symbols, &calls, &orphans); err != nil {
+		t.Fatal(err)
+	}
+	if symbols != 1 || calls != 0 || orphans != 0 {
+		t.Errorf("%d symbols, %d calls, %d orphans", symbols, calls, orphans)
+	}
+	if err := s.Remove(t.Context(), "one"); err != nil {
+		t.Error(err)
+	}
+	if err := s.Remove(t.Context(), "one"); err == nil {
+		t.Error("it is gone already")
+	}
+}
