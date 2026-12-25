@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,6 +29,9 @@ type Client struct {
 	TextPrefix, QueryPrefix string
 	// Most is the number of bytes that are sent of a text.
 	Most int
+	// Pause is the time to rest after each batch, so that a model on the same
+	// computer does not heat it up.
+	Pause time.Duration
 }
 
 // New makes a client with the settings that a known model needs.
@@ -36,6 +40,7 @@ func New(url, model, key string) *Client {
 		return nil
 	}
 	c := &Client{URL: strings.TrimSuffix(url, "/"), Model: model, Key: key, Most: 6000}
+	c.Pause, _ = time.ParseDuration(os.Getenv("EMBED_PAUSE"))
 	switch {
 	case strings.Contains(model, "nomic-embed"):
 		c.TextPrefix, c.QueryPrefix, c.Most = "search_document: ", "search_query: ", 4000
@@ -162,6 +167,13 @@ func Fill(ctx context.Context, s *store.Store, c *Client, progress func(done, al
 		}
 		if progress != nil {
 			progress(i+len(part), len(all))
+		}
+		if c.Pause > 0 && i+batch < len(all) {
+			select {
+			case <-ctx.Done():
+				return i + len(part), ctx.Err()
+			case <-time.After(c.Pause):
+			}
 		}
 	}
 	return len(all), nil

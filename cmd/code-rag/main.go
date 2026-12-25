@@ -48,8 +48,8 @@ const usage = `code-rag shows how the code of many repositories hangs together.
 Flags stand before the arguments: -repo NAME for one repository, -json for
 programs, -n for the number of results.
 
-Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, RULES_DIR, ADDR,
-TOKENS_FILE
+Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, EMBED_PAUSE,
+RULES_DIR, ADDR, TOKENS_FILE
 `
 
 func main() {
