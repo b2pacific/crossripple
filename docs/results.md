@@ -62,8 +62,11 @@ Links that are "not in the list" are not all wrong. `load-gen → cart` in robot
 | Search | First result is right | In the first 5 | In the first 10 | Mean time |
 |---|---|---|---|---|
 | words only | 9 of 40 | 17 of 40 | 23 of 40 | 18 ms |
+| words and meaning (`nomic-embed-text`) | 17 of 40 | 27 of 40 | 30 of 40 | 441 ms |
 
 These questions avoid the words of the code on purpose, which is hard for a search by words.
+
+The model ran on a laptop with Ollama. The time of the second row includes turning the question into a vector.
 
 ## What this does not measure
 
