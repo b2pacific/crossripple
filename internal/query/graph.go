@@ -1,11 +1,11 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -303,24 +303,26 @@ func (g *Graph) Uses(l *Link) []Match { return g.uses[l] }
 
 // An Edge says that one program depends on another.
 type Edge struct {
-	From string   `json:"from"`
-	To   string   `json:"to"`
-	Kind string   `json:"kind"`
-	Keys []string `json:"keys"`
-	Sure float64  `json:"sure"`
+	From     string   `json:"from"`
+	FromRepo string   `json:"from_repo"`
+	To       string   `json:"to"`
+	ToRepo   string   `json:"to_repo"`
+	Kind     string   `json:"kind"`
+	Keys     []string `json:"keys"`
+	Sure     float64  `json:"sure"`
 }
 
 // Services joins the matches of each two programs.
 func (g *Graph) Services() []Edge {
-	at := map[[3]string]*Edge{}
+	at := map[[5]string]*Edge{}
 	add := func(from, to *Link, service, key string, sure float64) {
 		if from.Test || from.Service == service && from.Repo == to.Repo {
 			return
 		}
-		k := [3]string{from.Service, service, from.Kind}
+		k := [5]string{from.Service, from.Repo, service, to.Repo, from.Kind}
 		e := at[k]
 		if e == nil {
-			e = &Edge{From: k[0], To: k[1], Kind: k[2]}
+			e = &Edge{From: k[0], FromRepo: k[1], To: k[2], ToRepo: k[3], Kind: k[4]}
 			at[k] = e
 		}
 		if !slices.Contains(e.Keys, key) {
@@ -364,8 +366,8 @@ func (g *Graph) Services() []Edge {
 		slices.Sort(e.Keys)
 		out = append(out, *e)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].From+"\x00"+out[i].To+out[i].Kind < out[j].From+"\x00"+out[j].To+out[j].Kind
+	slices.SortFunc(out, func(a, b Edge) int {
+		return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To), strings.Compare(a.Kind, b.Kind), strings.Compare(a.FromRepo, b.FromRepo), strings.Compare(a.ToRepo, b.ToRepo))
 	})
 	return out
 }
@@ -604,6 +606,9 @@ func (q Reader) callers(ctx context.Context, p Place) ([]caller, error) {
 		}
 		last := strings.ToLower(strings.Trim(receiver[strings.LastIndexByte(receiver, '.')+1:], "_()"))
 		self := receiver == "" || last == "this" || last == "self" || last == "s" && sameFile
+		if caller, _, ok := cutLast(c.Symbol); ok && owner != "" && sameFolder && (caller == owner || strings.HasSuffix(caller, "."+owner)) && len(last) <= 3 {
+			self, sameFile = true, true // a method in Go calls another one of its type
+		}
 		low := strings.ToLower(owner)
 		switch {
 		case self && sameFile:
@@ -624,6 +629,14 @@ func (q Reader) callers(ctx context.Context, p Place) ([]caller, error) {
 		return nil
 	})
 	return out, err
+}
+
+func cutLast(name string) (before, last string, ok bool) {
+	i := strings.LastIndexByte(name, '.')
+	if i < 0 {
+		return "", name, false
+	}
+	return name[:i], name[i+1:], true
 }
 
 // common are names that also many libraries have.

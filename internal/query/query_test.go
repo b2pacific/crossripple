@@ -58,7 +58,7 @@ func TestShop(t *testing.T) {
 	if len(g.Unused) != 1 || g.Unused[0].Key != "GET /unused" {
 		t.Errorf("unused: %+v", g.Unused)
 	}
-	if e, _ := json.Marshal(g.Services()); !strings.HasPrefix(string(e), `[{"from":"orders","to":"stock","kind":"http","keys":["GET /items/{}"],"sure":1},{"from":"web","to":"orders","kind":"http"`) {
+	if e, _ := json.Marshal(g.Services()); !strings.HasPrefix(string(e), `[{"from":"orders","from_repo":"orders","to":"stock","to_repo":"stock","kind":"http","keys":["GET /items/{}"],"sure":1},{"from":"web","from_repo":"web","to":"orders","to_repo":"orders","kind":"http"`) {
 		t.Errorf("%s", e)
 	}
 

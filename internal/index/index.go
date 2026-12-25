@@ -196,7 +196,8 @@ var (
 )
 
 // list finds the files to read. Git knows best which ones belong to a
-// repository, so it is asked if it can answer.
+// repository, so it is asked if it can answer. It must not run anything that the
+// configuration of the repository names.
 func list(ctx context.Context, root string) ([]string, error) {
 	var own *ignore.GitIgnore
 	if b, err := os.ReadFile(filepath.Join(root, ".ragignore")); err == nil { // #nosec G304 -- the user names the folder
@@ -213,7 +214,7 @@ func list(ctx context.Context, root string) ([]string, error) {
 			!strings.Contains(base, "_pb2") && !strings.Contains(base, ".pb.") && !strings.HasPrefix(base, ".env") && (own == nil || !own.MatchesPath(p))
 	}
 	var all []string
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() // #nosec G204 -- the user names the folder
+	out, err := exec.CommandContext(ctx, "git", "-c", "safe.directory="+root, "-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() // #nosec G204 -- the user names the folder
 	if err == nil {
 		for p := range strings.SplitSeq(string(out), "\x00") {
 			if p != "" && keep(p) {

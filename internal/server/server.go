@@ -77,7 +77,7 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 		return q.Impact(r.Context(), r.URL.Query().Get("repo"), text)
 	})
 	api("map", func(q query.Reader, r *http.Request) (any, error) {
-		g, err := q.Graph(r.Context())
+		g, err := q.Within(r.URL.Query()["repo"]).Graph(r.Context())
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +131,7 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 	safe := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		// Without tokens, a page on the internet must not reach this server by a

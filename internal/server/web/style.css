@@ -17,7 +17,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 60px; }
 .step.other { border-left: 3px solid var(--warn); }
 .place { font: 13px ui-monospace, monospace; background: none; border: 0; padding: 0; color: var(--accent); text-align: left; overflow-wrap: anywhere; }
 .place:hover { text-decoration: underline; }
-.badge { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; margin-left: 8px; color: var(--soft); }
+.badge { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; margin-left: 8px; color: var(--soft); display: inline-block; }
 pre { font: 13px/1.45 ui-monospace, monospace; overflow: auto; margin: 8px 0 0; max-height: 320px; }
 #map { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 #map text { font: 13px system-ui, sans-serif; fill: var(--fg); }
@@ -33,3 +33,5 @@ dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--ca
 dialog form { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #file pre { max-height: 75vh; }
 #login { width: min(420px, 94vw); }
+#map text.repo { font-size: 11px; fill: var(--soft); }
+.bar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }

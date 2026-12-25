@@ -68,13 +68,18 @@ $('ask').addEventListener('submit', async e => {
   } catch (err) { $('note').textContent = err.message; }
 });
 
-function drawMap(edges) {
+function drawMap(links) {
+  // Two repositories can have a service with the same name.
+  const label = {}, repoOf = {};
+  const id = (repo, name) => { const k = repo + '/' + name; label[k] = name; repoOf[k] = repo; return k; };
+  const edges = links.map(e => ({ ...e, from: id(e.from_repo, e.from), to: id(e.to_repo, e.to) }));
+  const many = new Set(Object.values(repoOf)).size > 1;
   const names = [...new Set(edges.flatMap(e => [e.from, e.to]))];
   // The column of a service is the longest way to it. Circles stop the count.
   const col = Object.fromEntries(names.map(n => [n, 0]));
   for (let i = 0; i < names.length; i++) for (const e of edges) if (col[e.to] <= col[e.from] && col[e.from] + 1 < Math.min(names.length, 7)) col[e.to] = col[e.from] + 1;
   const used = [...new Set(Object.values(col))].sort((a, b) => a - b);
-  const W = Math.max(150, ...names.map(n => n.length * 7.4 + 24)), H = 32, GX = 110, GY = 18, rows = {}, at = {};
+  const W = Math.max(150, ...names.map(n => Math.max(label[n].length * 7.4, many ? repoOf[n].length * 6 : 0) + 24)), H = many ? 44 : 32, GX = 110, GY = 18, rows = {}, at = {};
   for (const n of names.sort()) { const c = used.indexOf(col[n]); rows[c] = (rows[c] || 0) + 1; at[n] = [20 + c * (W + GX), 20 + (rows[c] - 1) * (H + GY)]; }
   const tall = Math.max(...Object.values(rows));
   for (const n of names) { const c = used.indexOf(col[n]); at[n][1] += (tall - rows[c]) * (H + GY) / 2; }
@@ -88,13 +93,14 @@ function drawMap(edges) {
     return [from, to, p];
   });
   const nodes = names.map(n => {
-    const g = el('g', { class: 'node', tabindex: 0, role: 'button', transform: `translate(${at[n]})` }, el('rect', { width: W, height: H, rx: 5 }), el('text', { x: 12, y: 21 }, n));
+    const g = el('g', { class: 'node', tabindex: 0, role: 'button', transform: `translate(${at[n]})` }, el('rect', { width: W, height: H, rx: 5 }), el('text', { x: 12, y: many ? 18 : 21 }, label[n]));
+    if (many) g.append(el('text', { x: 12, y: 34, class: 'repo' }, repoOf[n]));
     const pick = () => {
       $('map').classList.add('picked');
       nodes.forEach(([o, x]) => x.classList.toggle('on', o === n));
       lines.forEach(([f, t, p]) => p.classList.toggle('on', f === n || t === n));
-      const row = e => el('li', {}, `${e.from} → ${e.to}: ${e.keys.join(', ')} (${e.kind}, ${Math.round(100 * e.sure)}% sure)`);
-      $('links').replaceChildren(el('h2', {}, n), el('ul', {}, ...edges.filter(e => e.from === n || e.to === n).map(row)));
+      const row = e => el('li', {}, `${label[e.from]} → ${label[e.to]}: ${e.keys.join(', ')} (${e.kind}, ${Math.round(100 * e.sure)}% sure)`);
+      $('links').replaceChildren(el('h2', {}, label[n]), el('ul', {}, ...edges.filter(e => e.from === n || e.to === n).map(row)));
     };
     g.addEventListener('click', pick);
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
@@ -104,16 +110,26 @@ function drawMap(edges) {
   $('map').replaceChildren(svg);
 }
 
+async function showMap() {
+  const repo = $('repo').value;
+  const m = await get('map', repo ? { repo } : {});
+  $('links').replaceChildren();
+  $('map').classList.remove('picked');
+  if (m.edges.length) drawMap(m.edges); else $('map').textContent = 'No links between services were found.';
+  for (const [id, title] of [['lost', 'calls for which no endpoint was found'], ['unused', 'endpoints and topics for which no use was found']]) {
+    $(id + 'Title').textContent = `${m[id].length} ${title}`;
+    $(id).replaceChildren(...m[id].map(l => el('li', {}, l.key + ' ', place(l))));
+  }
+}
+$('repo').addEventListener('change', () => showMap().catch(e => { $('note').textContent = e.message; }));
+
 async function start() {
   try {
-    const [repos, m] = await Promise.all([get('repos'), get('map')]);
+    const repos = await get('repos');
+    $('repo').replaceChildren(el('option', { value: '' }, 'All repositories'), ...repos.map(r => el('option', { value: r.name }, r.name)));
+    await showMap();
     $('overview').hidden = false;
     $('note').textContent = repos.length ? `${repos.length} repositories, ${repos.reduce((n, r) => n + r.files, 0)} files` : 'Nothing is indexed yet. Run: code-rag index PATH';
-    if (m.edges.length) drawMap(m.edges); else $('map').textContent = 'No links between services were found.';
-    for (const [id, title] of [['lost', 'calls for which no endpoint was found'], ['unused', 'endpoints and topics for which no use was found']]) {
-      $(id + 'Title').textContent = `${m[id].length} ${title}`;
-      $(id).replaceChildren(...m[id].map(l => el('li', {}, l.key + ' ', place(l))));
-    }
   } catch (e) { $('note').textContent = e.message; }
 }
 $('loginForm').addEventListener('submit', e => {
