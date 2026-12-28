@@ -32,6 +32,9 @@ type Client struct {
 	// Pause is the time to rest after each batch, so that a model on the same
 	// computer does not heat it up.
 	Pause time.Duration
+	// Wait is the longest time that a search waits for the vector of its
+	// question. A model that is loaded first needs some seconds.
+	Wait time.Duration
 }
 
 // New makes a client with the settings that a known model needs.
@@ -39,7 +42,7 @@ func New(url, model, key string) *Client {
 	if model == "" {
 		return nil
 	}
-	c := &Client{URL: strings.TrimSuffix(url, "/"), Model: model, Key: key, Most: 6000}
+	c := &Client{URL: strings.TrimSuffix(url, "/"), Model: model, Key: key, Most: 6000, Wait: 15 * time.Second}
 	c.Pause, _ = time.ParseDuration(os.Getenv("EMBED_PAUSE"))
 	switch {
 	case strings.Contains(model, "nomic-embed"):

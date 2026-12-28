@@ -77,14 +77,18 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 		return q.Impact(r.Context(), r.URL.Query().Get("repo"), text)
 	})
 	api("map", func(q query.Reader, r *http.Request) (any, error) {
-		g, err := q.Within(r.URL.Query()["repo"]).Graph(r.Context())
+		// All repositories are joined first. Else calls to the others look lost.
+		g, err := q.Graph(r.Context())
 		if err != nil {
 			return nil, err
 		}
+		repos := r.URL.Query()["repo"]
+		in := func(repo string) bool { return len(repos) == 0 || slices.Contains(repos, repo) }
+		edges := slices.DeleteFunc(g.Services(), func(e query.Edge) bool { return !in(e.FromRepo) && !in(e.ToRepo) })
 		real := func(ls []*query.Link) []*query.Link {
-			return list(slices.DeleteFunc(slices.Clone(ls), func(l *query.Link) bool { return l.Test }))
+			return list(slices.DeleteFunc(slices.Clone(ls), func(l *query.Link) bool { return l.Test || !in(l.Repo) }))
 		}
-		return map[string]any{"edges": g.Services(), "lost": real(g.Lost), "unused": real(g.Unused), "outside": real(g.Outside)}, nil
+		return map[string]any{"edges": edges, "lost": real(g.Lost), "unused": real(g.Unused), "outside": real(g.Outside)}, nil
 	})
 	api("file", func(q query.Reader, r *http.Request) (any, error) {
 		start, err := number(r, "start", 0)
