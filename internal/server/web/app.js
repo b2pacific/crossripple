@@ -47,6 +47,10 @@ function showImpact(im) {
     (kids[i] || []).forEach(k => add(k, depth + 1));
   };
   (kids[-1] || []).forEach(i => add(i, 0));
+  if (im.documents.length) $('answer').append(el('h2', {}, 'Documents that speak of it'));
+  for (const d of im.documents) $('answer').append(el('div', { class: 'step' }, el('strong', {}, d.title || d.path), el('div', {}, place(d)), el('div', { class: 'why' }, 'names ' + d.about)));
+  if (im.pulls.length) $('answer').append(el('h2', {}, 'The last pull requests that touch the same files'));
+  for (const p of im.pulls) $('answer').append(el('div', { class: 'step' }, el('strong', {}, p.title), el('span', { class: 'badge' }, p.status), el('div', {}, place({ ...p, line: 1 })), el('div', { class: 'why' }, p.files.join(', '))));
 }
 
 function showHits(r) {
@@ -63,7 +67,7 @@ $('ask').addEventListener('submit', async e => {
   if (!q) return;
   try {
     const mode = $('mode').value;
-    const r = await get(mode, { q });
+    const r = await (mode === 'impact' ? get(mode, { q }) : get('search', mode === 'search' ? { q } : { q, only: mode }));
     mode === 'impact' ? showImpact(r) : showHits(r);
   } catch (err) { $('note').textContent = err.message; }
 });

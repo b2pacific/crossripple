@@ -1,4 +1,5 @@
-// Command crossripple indexes repositories and answers questions about them.
+// Command crossripple indexes repositories and documents, and answers questions
+// about them.
 package main
 
 import (
@@ -24,6 +25,7 @@ import (
 	"github.com/b2pacific/crossripple/internal/contract"
 	"github.com/b2pacific/crossripple/internal/diff"
 	"github.com/b2pacific/crossripple/internal/embed"
+	"github.com/b2pacific/crossripple/internal/github"
 	"github.com/b2pacific/crossripple/internal/index"
 	"github.com/b2pacific/crossripple/internal/query"
 	"github.com/b2pacific/crossripple/internal/server"
@@ -31,13 +33,19 @@ import (
 	"github.com/b2pacific/crossripple/internal/tools"
 )
 
-const usage = `crossripple shows how the code of many repositories hangs together.
+const usage = `crossripple shows how the code of many repositories hangs together,
+and what the documents say about it.
 
-  crossripple index PATH [NAME]   read a repository, or bring it up to date
+  crossripple index PATH [NAME]   read a repository or a folder with documents, or
+                               bring it up to date
+  crossripple index github:OWNER/REPO [NAME]
+                               read the issues and pull requests on GitHub, or
+                               what is new in them. With -full, all of them again
   crossripple repos               list the repositories
-  crossripple remove NAME         forget a repository
+  crossripple remove NAME         forget a repository or a folder
 
-  crossripple search QUESTION     find code by words and by meaning
+  crossripple search QUESTION     find code and documents by words and by meaning.
+                               With -only code or -only docs, just one of them
   crossripple impact WHAT         what can break if WHAT changes: an endpoint such as
                                "GET /orders/{id}", a topic, or a function
   crossripple map                 which service depends on which
@@ -54,6 +62,7 @@ Flags stand before the arguments: -repo NAME for one repository, -json for
 programs, -n for the number of results.
 
 Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, EMBED_PAUSE,
+GITHUB_TOKEN, GITHUB_API_URL,
 RULES_DIR, ADDR, TOKENS_FILE
 `
 
@@ -86,7 +95,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	fs.SetOutput(log)
 	repo := fs.String("repo", "", "only this `repository`")
 	asJSON := fs.Bool("json", false, "print JSON")
+	only := fs.String("only", "", "for search: `code or docs`")
 	exitCode := fs.Bool("exit-code", false, "for diff: end with 2 if something breaks")
+	full := fs.Bool("full", false, "for index github: get everything again, so that deleted comments go away")
 	n := fs.Int("n", 8, "number of results")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -139,7 +150,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		if err := need(1, "a folder"); err != nil {
 			return err
 		}
-		return doIndex(ctx, s, client, rest, out, log)
+		return doIndex(ctx, s, client, rest, *full, out, log)
 	case "diff":
 		if err := need(1, "a folder"); err != nil {
 			return err
@@ -162,18 +173,31 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		}
 		return show(rs, func() {
 			for _, r := range rs {
-				fmt.Fprintf(out, "%-32s %6d files %7d symbols %5d provided %5d used\n", r.Name, r.Files, r.Symbols, r.Provides, r.Uses)
+				fmt.Fprintf(out, "%-32s %6d files %6d documents %7d symbols %5d provided %5d used\n", r.Name, r.Files, r.Docs, r.Symbols, r.Provides, r.Uses)
 			}
 		})
 	case "remove":
 		if err := need(1, "a name"); err != nil {
 			return err
 		}
-		return s.Remove(ctx, rest[0])
+		all, err := s.Repos(ctx, []string{rest[0]})
+		if err != nil {
+			return err
+		}
+		if err := s.Remove(ctx, rest[0]); err != nil {
+			return err
+		}
+		for _, r := range all {
+			if err := github.Forget(r.Root); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "search":
 		if err := need(1, "a question"); err != nil {
 			return err
 		}
+		q.Only = *only
 		hits, semantic, err := q.Search(ctx, strings.Join(rest, " "), *n)
 		if err != nil {
 			return err
@@ -219,26 +243,50 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	})
 }
 
-func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []string, out, log io.Writer) error {
+func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []string, full bool, out, log io.Writer) error {
 	rules, err := contract.Load(os.Getenv("RULES_DIR"))
 	if err != nil {
 		return fmt.Errorf("rules: %w", err)
 	}
-	root, err := filepath.Abs(args[0])
-	if err != nil {
-		return err
+	var name string
+	var read func() (*index.Result, error)
+	if repo, ok := strings.CutPrefix(args[0], "github:"); ok {
+		name = repo
+		read = func() (*index.Result, error) {
+			c, err := github.New(ctx)
+			if err != nil {
+				return nil, err
+			}
+			root, threads, err := c.Sync(ctx, repo, full)
+			if err != nil {
+				return nil, err
+			}
+			if c.Token == "" {
+				fmt.Fprintln(log, "without a token, GitHub does not say which files a pull request changes")
+			}
+			return index.Threads(ctx, s, rules, name, root, repo, threads)
+		}
+	} else {
+		root, err := filepath.Abs(args[0])
+		if err != nil {
+			return err
+		}
+		name = filepath.Base(root)
+		read = func() (*index.Result, error) { return index.Run(ctx, s, rules, name, root) }
 	}
-	name := filepath.Base(root)
 	if len(args) > 1 {
 		name = args[1]
 	}
-	res, err := index.Run(ctx, s, rules, name, root)
+	res, err := read()
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "%s: %d files, %d read, %d removed\n", name, res.Files, res.Changed, res.Removed)
 	if len(res.Broken) > 0 {
 		fmt.Fprintf(log, "%d files were understood only in part, such as %s\n", len(res.Broken), res.Broken[0])
+	}
+	for _, u := range res.Unread {
+		fmt.Fprintf(log, "not read: %s\n", u)
 	}
 	if client == nil {
 		return nil

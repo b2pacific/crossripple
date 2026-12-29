@@ -17,7 +17,7 @@ var schema string
 
 // version of the tables. The index can be made again at any time, so there are
 // no migrations: if the version is another one, the tables are made new.
-const version = 2
+const version = 4
 
 // space is the schema that holds the tables. Nothing else in the database is
 // touched.
@@ -120,6 +120,7 @@ type Repo struct {
 	Name     string `json:"name"`
 	Root     string `json:"-"`
 	Files    int    `json:"files"`
+	Docs     int    `json:"documents"` // of the files
 	Symbols  int    `json:"symbols"`
 	Provides int    `json:"provides"`
 	Uses     int    `json:"uses"`
@@ -128,14 +129,14 @@ type Repo struct {
 // Repos lists the repositories. A nil list of names means all of them.
 func (s *Store) Repos(ctx context.Context, allowed []string) ([]Repo, error) {
 	rows, err := s.Query(ctx, `SELECT name, root,
-		(SELECT count(*) FROM file WHERE repo_id = r.id), (SELECT count(*) FROM symbol WHERE repo_id = r.id),
+		(SELECT count(*) FROM file WHERE repo_id = r.id), (SELECT count(*) FROM file WHERE repo_id = r.id AND doc), (SELECT count(*) FROM symbol WHERE repo_id = r.id),
 		(SELECT count(*) FROM link WHERE repo_id = r.id AND role = 'provides'), (SELECT count(*) FROM link WHERE repo_id = r.id AND role = 'uses')
 		FROM repo r WHERE $1::text[] IS NULL OR name = ANY($1) ORDER BY name`, allowed)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (r Repo, err error) {
-		err = row.Scan(&r.Name, &r.Root, &r.Files, &r.Symbols, &r.Provides, &r.Uses)
+		err = row.Scan(&r.Name, &r.Root, &r.Files, &r.Docs, &r.Symbols, &r.Provides, &r.Uses)
 		return r, err
 	})
 }

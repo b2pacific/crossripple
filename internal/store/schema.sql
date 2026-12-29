@@ -4,6 +4,8 @@ CREATE TABLE repo (
   root       text NOT NULL,             -- the folder on this computer
   version    text NOT NULL DEFAULT '',  -- of the program that read it
   consts     text NOT NULL DEFAULT '',  -- hash of all constants
+  remotes    text[] NOT NULL DEFAULT '{}', -- as owner/name in small letters
+  prefix     text NOT NULL DEFAULT '',  -- the folder below the top of the clone
   indexed_at timestamptz
 );
 
@@ -15,6 +17,8 @@ CREATE TABLE file (
   lang    text NOT NULL,
   service text NOT NULL,                -- the program that the file is a part of
   test    boolean NOT NULL,
+  doc     boolean NOT NULL,             -- written for people
+  thread  boolean NOT NULL,             -- a discussion, such as an issue
   UNIQUE (repo_id, path)
 );
 
@@ -76,6 +80,35 @@ CREATE TABLE link (
 CREATE INDEX link_file ON link (file_id);
 CREATE INDEX link_repo ON link (repo_id);
 
+-- A pull request that changed files, or will. Its repository in the index is not
+-- the one of the code, but has the same remote.
+CREATE TABLE pull (
+  file_id bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  repo_id bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
+  number  int NOT NULL,
+  title   text NOT NULL,
+  status  text NOT NULL,
+  paths   text[] NOT NULL
+);
+CREATE INDEX pull_file ON pull (file_id);
+CREATE INDEX pull_paths ON pull USING gin (paths);
+
+-- What a document names: an endpoint, or a name that a function, a topic or a
+-- gRPC method can have. It is compared with the code when a question comes.
+CREATE TABLE mention (
+  file_id bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  repo_id bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
+  kind    text NOT NULL,
+  key     text NOT NULL,
+  method  text NOT NULL,
+  path    text NOT NULL,
+  line    int NOT NULL,
+  title   text NOT NULL                 -- the headings above it
+);
+CREATE INDEX mention_file ON mention (file_id);
+CREATE INDEX mention_repo ON mention (repo_id);
+CREATE INDEX mention_key ON mention (kind, key);
+
 CREATE TABLE chunk (
   id         bigserial PRIMARY KEY,
   file_id    bigint NOT NULL REFERENCES file ON DELETE CASCADE,
@@ -87,6 +120,7 @@ CREATE TABLE chunk (
   text       text NOT NULL,
   hash       text NOT NULL,             -- of what a model gets to see
   embed      boolean NOT NULL,          -- false for noise
+  doc        boolean NOT NULL,          -- as in file
   words      tsvector NOT NULL
 );
 CREATE INDEX chunk_file ON chunk (file_id);

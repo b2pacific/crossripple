@@ -29,13 +29,18 @@ func File(path, text string, f *source.File) []Chunk {
 	switch {
 	case f != nil && len(f.Symbols) > 0:
 		return code(text, f)
-	case prose(path):
-		return sections(text)
+	case Prose(path):
+		return Document(text)
 	}
 	return pieces(text, 1, "", -1)
 }
 
-func prose(path string) bool {
+// Prose says whether a file is written for people.
+func Prose(path string) bool {
+	switch filepath.Base(path) {
+	case "requirements.txt", "CMakeLists.txt", "robots.txt":
+		return false
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".md", ".mdx", ".rst", ".adoc", ".txt":
 		return true
@@ -128,7 +133,8 @@ func worth(s string) bool {
 
 var heading = regexp.MustCompile(`^(#{1,6})\s+(\S.*)$`)
 
-func sections(text string) []Chunk {
+// Document cuts a text at its headings.
+func Document(text string) []Chunk {
 	var out []Chunk
 	var path []string
 	lines := strings.Split(text, "\n")

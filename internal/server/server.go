@@ -66,7 +66,11 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 		if err != nil {
 			return nil, err
 		}
-		hits, semantic, err := q.Within(r.URL.Query()["repo"]).Search(r.Context(), text, n)
+		q = q.Within(r.URL.Query()["repo"])
+		if q.Only = r.URL.Query().Get("only"); q.Only != "" && q.Only != query.Code && q.Only != query.Docs {
+			return nil, badRequest("only must be code or docs")
+		}
+		hits, semantic, err := q.Search(r.Context(), text, n)
 		return map[string]any{"hits": list(hits), "semantic": semantic}, err
 	})
 	api("impact", func(q query.Reader, r *http.Request) (any, error) {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -25,12 +26,13 @@ import (
 
 	"github.com/b2pacific/crossripple/internal/chunk"
 	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/document"
 	"github.com/b2pacific/crossripple/internal/source"
 	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "8"
+const version = "10"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -41,16 +43,24 @@ type Result struct {
 	Files, Changed, Removed int
 	// Broken lists the files that could be understood only in part.
 	Broken []string
+	// Unread lists the documents whose text could not be read, and why.
+	Unread []string
 }
 
 type file struct {
 	path, hash, service string
 	text                string
 	changed             bool
+	doc                 bool  // written for people
+	converted           bool  // the text is not what the file has
+	problem             error // of a document
+	thread              bool
+	pull                *Pull
 	code                *source.File
 	consts              []source.Const // that other files can use
 	links               []contract.Link
 	chunks              []chunk.Chunk
+	mentions            []document.Mention
 }
 
 // Run brings the index of one repository up to date. Only files that changed
@@ -62,6 +72,34 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 // Files is like Run for a folder of which it is known what belongs to the
 // repository. If files is nil, git is asked.
 func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string) (*Result, error) {
+	return run(ctx, s, rules, name, root, files, nil)
+}
+
+// A Thread is a discussion, such as an issue, in a file of its own.
+type Thread struct {
+	Path string
+	Pull *Pull // or nil
+}
+
+// A Pull is a pull request that changed files, or will.
+type Pull struct {
+	Number        int
+	Title, Status string
+	Files         []string // from the top of the repository
+}
+
+// Threads is like Files for the discussions about the repository remote, which
+// is OWNER/NAME.
+func Threads(ctx context.Context, s *store.Store, rules contract.Rules, name, root, remote string, threads []Thread) (*Result, error) {
+	return run(ctx, s, rules, name, root, nil, &about{[]string{strings.ToLower(remote)}, threads})
+}
+
+type about struct {
+	remotes []string
+	threads []Thread
+}
+
+func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string, talk *about) (*Result, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -69,17 +107,28 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return nil, err
 	}
-	paths, err := list(ctx, root, files)
+	remotes, prefix := []string{}, ""
+	pulls := map[string]*Pull{}
+	if talk != nil {
+		remotes, files = talk.remotes, []string{}
+		for _, t := range talk.threads {
+			files, pulls[t.Path] = append(files, t.Path), t.Pull
+		}
+	} else if files == nil {
+		remotes, prefix = origin(ctx, root)
+	}
+	paths, plain, err := list(ctx, root, files)
 	if err != nil {
 		return nil, err
 	}
+	plain = plain || talk != nil
 	now := version + " " + fingerprint(rules)
 	res := &Result{}
 	err = pgx.BeginFunc(ctx, s, func(tx pgx.Tx) error {
 		var id int64
 		var before, constsBefore string
 		// The row is locked until the end, so two runs do not mix.
-		if err := tx.QueryRow(ctx, `INSERT INTO repo (name, root) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET root = $2 RETURNING id, version, consts`, name, root).Scan(&id, &before, &constsBefore); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO repo (name, root, remotes, prefix) VALUES ($1, $2, $3, $4) ON CONFLICT (name) DO UPDATE SET root = $2, remotes = $3, prefix = $4 RETURNING id, version, consts`, name, root, remotes, prefix).Scan(&id, &before, &constsBefore); err != nil {
 			return err
 		}
 		had := map[string]string{}
@@ -93,10 +142,17 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 		}
 		services := findServices(name, paths)
 		read := func(all bool) ([]*file, error) {
-			return readAll(ctx, root, paths, func(f *file) bool {
+			return readAll(ctx, root, paths, plain, func(f *file) bool {
 				f.service = services(f.path)
 				// The service is a part of the hash, as it can change without the file.
 				f.hash = sum(f.service + "\x00" + f.text)
+				if f.converted {
+					f.hash = sum("converted\x00" + f.hash)
+				}
+				f.thread = talk != nil
+				if f.pull = pulls[f.path]; f.pull != nil {
+					f.hash = sum(fmt.Sprintf("%s %d %q %q %q", f.hash, f.pull.Number, f.pull.Title, f.pull.Status, f.pull.Files))
+				}
 				return all || had[f.path] != f.hash
 			})
 		}
@@ -126,8 +182,15 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 			} else {
 				f.links = contract.Spec(f.path, f.text)
 			}
-			// Generated code has calls that count, but nobody wants to find it.
-			if !generated.MatchString(f.text[:min(len(f.text), 1000)]) {
+			// Generated code has calls that count, but nobody wants to find it. In a
+			// folder of documents, "do not modify" is a sentence like any other.
+			made := !f.converted && !plain && generated.MatchString(f.text[:min(len(f.text), 1000)])
+			switch {
+			case made:
+			case f.doc:
+				f.chunks = chunk.Document(f.text)
+				f.mentions = document.Mentions(f.text)
+			default:
 				f.chunks = chunk.File(f.path, f.text, f.code)
 			}
 		})
@@ -143,6 +206,12 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 			gone = append(gone, f.path)
 			if f.code != nil && f.code.Broken {
 				res.Broken = append(res.Broken, f.path)
+			}
+			switch {
+			case errors.Is(f.problem, document.ErrCut):
+				res.Broken = append(res.Broken, f.path)
+			case f.problem != nil:
+				res.Unread = append(res.Unread, f.path+": "+f.problem.Error())
 			}
 		}
 		for p := range had {
@@ -172,7 +241,7 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 	}
 	// Keeps the plans of the database good after large changes.
 	if res.Changed > 100 {
-		_, err = s.Exec(ctx, `ANALYZE file, symbol, call, link, chunk`)
+		_, err = s.Exec(ctx, `ANALYZE file, symbol, call, link, mention, pull, chunk`)
 	}
 	return res, err
 }
@@ -203,15 +272,16 @@ var (
 	// build. Else they are names like any other, such as adapter/out in Java.
 	outputs = []string{"build", "target", "out", "bin"}
 	noText  = []string{
-		".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp", ".pdf", ".lock", ".map", ".csv", ".snap", ".sum", ".class", ".jar", ".zip", ".gz", ".woff", ".woff2", ".ttf", ".mp4",
+		".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp", ".lock", ".map", ".snap", ".sum", ".class", ".jar", ".zip", ".gz", ".woff", ".woff2", ".ttf", ".mp4",
 	}
 	manifests = []string{"go.mod", "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "requirements.txt", "requirements.in", "pyproject.toml", "Dockerfile", "setup.py"}
 )
 
 // list finds the files to read. Git knows best which ones belong to a
 // repository, so it is asked if it can answer. It must not run anything that the
-// configuration of the repository names.
-func list(ctx context.Context, root string, files []string) ([]string, error) {
+// configuration of the repository names. A plain folder is one that git does not
+// know: there, HTML and CSV are documents, and not parts of a program.
+func list(ctx context.Context, root string, files []string) (all []string, plain bool, err error) {
 	var own *ignore.GitIgnore
 	if b, err := os.ReadFile(filepath.Join(root, ".ragignore")); err == nil { // #nosec G304 -- the user names the folder
 		own = ignore.CompileIgnoreLines(strings.Split(string(b), "\n")...)
@@ -238,10 +308,12 @@ func list(ctx context.Context, root string, files []string) ([]string, error) {
 			}
 		}
 		base := strings.ToLower(path.Base(p))
+		if !plain && path.Ext(base) == ".csv" { // data for tests
+			return false
+		}
 		return !slices.Contains(noText, path.Ext(base)) && !strings.Contains(base, ".min.") && !strings.HasSuffix(base, "-lock.json") && !strings.HasSuffix(base, "-lock.yaml") &&
 			!strings.Contains(base, "_pb2") && !strings.Contains(base, ".pb.") && !strings.HasPrefix(base, ".env") && (own == nil || !own.MatchesPath(p))
 	}
-	var all []string
 	if files != nil {
 		for _, p := range files {
 			if keep(p) {
@@ -249,7 +321,7 @@ func list(ctx context.Context, root string, files []string) ([]string, error) {
 			}
 		}
 		slices.Sort(all)
-		return slices.Compact(all), nil
+		return slices.Compact(all), false, nil
 	}
 	out, err := exec.CommandContext(ctx, "git", "-c", "safe.directory="+root, "-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() // #nosec G204 -- the user names the folder
 	if err == nil {
@@ -259,6 +331,7 @@ func list(ctx context.Context, root string, files []string) ([]string, error) {
 			}
 		}
 	} else {
+		plain = true
 		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -277,11 +350,33 @@ func list(ctx context.Context, root string, files []string) ([]string, error) {
 			return err
 		})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	slices.Sort(all)
-	return slices.Compact(all), nil
+	return slices.Compact(all), plain, nil
+}
+
+var remote = regexp.MustCompile(`[/:]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?$`)
+
+// origin says where a clone came from, as OWNER/NAME, and which folder of it
+// root is. There can be more than one, as a fork has its own.
+func origin(ctx context.Context, root string) (remotes []string, prefix string) {
+	git := func(args ...string) string {
+		out, err := exec.CommandContext(ctx, "git", append([]string{"-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-C", root}, args...)...).Output() // #nosec G204 -- the user names the folder
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	remotes = []string{}
+	for l := range strings.SplitSeq(git("config", "--local", "--get-regexp", `^remote\..*\.url$`), "\n") {
+		if m := remote.FindStringSubmatch(l); m != nil {
+			remotes = append(remotes, strings.ToLower(m[1]))
+		}
+	}
+	slices.Sort(remotes)
+	return slices.Compact(remotes), git("rev-parse", "--show-prefix")
 }
 
 func manifest(name string) bool {
@@ -311,7 +406,9 @@ func findServices(repo string, paths []string) func(string) string {
 	}
 }
 
-func readAll(ctx context.Context, root string, paths []string, changed func(*file) bool) ([]*file, error) {
+var errLarge = fmt.Errorf("it is larger than %d MB", document.Large>>20)
+
+func readAll(ctx context.Context, root string, paths []string, plain bool, changed func(*file) bool) ([]*file, error) {
 	// The folder can have links that lead out of it. Root does not follow them.
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -327,10 +424,29 @@ func readAll(ctx context.Context, root string, paths []string, changed func(*fil
 			return
 		}
 		info, err := dir.Lstat(f.path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > Large {
+		if err != nil || !info.Mode().IsRegular() {
+			return
+		}
+		f.converted = document.Is(f.path) || plain && document.IsPage(f.path)
+		f.doc = f.converted || chunk.Prose(f.path) || plain && strings.EqualFold(path.Ext(f.path), ".csv")
+		if f.converted && info.Size() > document.Large {
+			f.text = fmt.Sprint(info.Size(), info.ModTime()) // for the hash
+			f.changed, f.problem, f.text = changed(f), errLarge, ""
+			return
+		}
+		if info.Size() > Large && !f.converted {
 			return
 		}
 		b, err := dir.ReadFile(f.path)
+		if err == nil && f.converted {
+			f.text = string(b)
+			if f.changed = changed(f); f.changed {
+				f.text, f.problem = document.Text(f.path, b)
+			} else {
+				f.text = ""
+			}
+			return
+		}
 		if err != nil || bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
 			return
 		}
@@ -435,7 +551,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 	if err != nil {
 		return err
 	}
-	var fileRows, constRows, symbolRows, callRows, linkRows, chunkRows [][]any
+	var fileRows, constRows, symbolRows, callRows, linkRows, mentionRows, pullRows, chunkRows [][]any
 	for i, f := range files {
 		id := fileID + int64(i)
 		lang := ""
@@ -464,13 +580,26 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		} else {
 			lang = strings.TrimPrefix(strings.ToLower(path.Ext(f.path)), ".")
 		}
-		fileRows = append(fileRows, []any{id, repo, f.path, f.hash, lang, f.service, isTest(f.path)})
+		fileRows = append(fileRows, []any{id, repo, f.path, f.hash, lang, f.service, isTest(f.path) && !f.converted, f.doc, f.thread})
+		if p := f.pull; p != nil {
+			pullRows = append(pullRows, []any{id, repo, p.Number, p.Title, p.Status, append([]string{}, p.Files...)})
+		}
 		for _, l := range f.links {
 			var sym *int64
 			if v, ok := byName[l.Symbol]; ok {
 				sym = &v
 			}
 			linkRows = append(linkRows, []any{id, repo, sym, l.Symbol, l.Kind, string(l.Role), l.Key, l.Method, l.Path, l.Host, l.Open, l.To, l.Line, l.Rule})
+		}
+		for _, m := range f.mentions {
+			title := ""
+			for _, c := range f.chunks {
+				if c.Start <= m.Line && m.Line <= c.End {
+					title = c.Title
+					break
+				}
+			}
+			mentionRows = append(mentionRows, []any{id, repo, m.Kind, m.Key, m.Method, m.Path, m.Line, title})
 		}
 		for _, c := range f.chunks {
 			var sym *int64
@@ -479,7 +608,11 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 				sym = &v
 			}
 			seen := Seen(f.path, c.Title, c.Text)
-			chunkRows = append(chunkRows, []any{id, repo, sym, c.Title, c.Start, c.End, c.Text, sum(seen), !chunk.Noise(c.Text), strings.Join(chunk.Words(f.path+" "+c.Title), " "), strings.Join(chunk.Words(c.Text), " ")})
+			heading := c.Title
+			if f.thread { // who wrote a comment is not what it is about
+				heading = author.ReplaceAllString(heading, "")
+			}
+			chunkRows = append(chunkRows, []any{id, repo, sym, c.Title, c.Start, c.End, c.Text, sum(seen), !chunk.Noise(c.Text), f.doc, strings.Join(chunk.Words(f.path+" "+heading), " "), strings.Join(chunk.Words(c.Text), " ")})
 		}
 	}
 	for _, t := range []struct {
@@ -487,30 +620,34 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		columns []string
 		rows    [][]any
 	}{
-		{"file", []string{"id", "repo_id", "path", "hash", "lang", "service", "test"}, fileRows},
+		{"file", []string{"id", "repo_id", "path", "hash", "lang", "service", "test", "doc", "thread"}, fileRows},
 		{"const", []string{"file_id", "owner", "name", "value"}, constRows},
 		{"symbol", []string{"id", "file_id", "repo_id", "kind", "name", "full_name", "signature", "start_line", "end_line"}, symbolRows},
 		{"call", []string{"file_id", "symbol_id", "name", "receiver", "line"}, callRows},
 		{"link", []string{"file_id", "repo_id", "symbol_id", "symbol", "kind", "role", "key", "method", "path", "host", "open", "target", "line", "rule"}, linkRows},
+		{"mention", []string{"file_id", "repo_id", "kind", "key", "method", "path", "line", "title"}, mentionRows},
+		{"pull", []string{"file_id", "repo_id", "number", "title", "status", "paths"}, pullRows},
 	} {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, t.columns, pgx.CopyFromRows(t.rows)); err != nil {
 			return fmt.Errorf("%s: %w", t.table, err)
 		}
 	}
 	// The names count more than the text.
-	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE new_chunk (file_id bigint, repo_id bigint, symbol_id bigint, title text, start_line int, end_line int, text text, hash text, embed boolean, names text, words text) ON COMMIT DROP`); err != nil {
+	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE new_chunk (file_id bigint, repo_id bigint, symbol_id bigint, title text, start_line int, end_line int, text text, hash text, embed boolean, doc boolean, names text, words text) ON COMMIT DROP`); err != nil {
 		return err
 	}
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"new_chunk"}, []string{"file_id", "repo_id", "symbol_id", "title", "start_line", "end_line", "text", "hash", "embed", "names", "words"}, pgx.CopyFromRows(chunkRows)); err != nil {
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"new_chunk"}, []string{"file_id", "repo_id", "symbol_id", "title", "start_line", "end_line", "text", "hash", "embed", "doc", "names", "words"}, pgx.CopyFromRows(chunkRows)); err != nil {
 		return fmt.Errorf("chunk: %w", err)
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO chunk (file_id, repo_id, symbol_id, title, start_line, end_line, text, hash, embed, words)
-		SELECT file_id, repo_id, symbol_id, title, start_line, end_line, text, hash, embed, setweight(to_tsvector('english', names), 'A') || setweight(to_tsvector('english', words), 'C') FROM new_chunk`)
+	_, err = tx.Exec(ctx, `INSERT INTO chunk (file_id, repo_id, symbol_id, title, start_line, end_line, text, hash, embed, doc, words)
+		SELECT file_id, repo_id, symbol_id, title, start_line, end_line, text, hash, embed, doc, setweight(to_tsvector('english', names), 'A') || setweight(to_tsvector('english', words), 'C') FROM new_chunk`)
 	if err == nil {
 		_, err = tx.Exec(ctx, `DROP TABLE new_chunk`) // another run can be in the same transaction
 	}
 	return err
 }
+
+var author = regexp.MustCompile(` > [^>]*, \d{4}-\d\d-\d\d`)
 
 // Seen is the text that a model gets for a piece of a file.
 func Seen(path, title, text string) string {
