@@ -1,12 +1,14 @@
 package index_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/b2pacific/crossripple/internal/index"
 	"github.com/b2pacific/crossripple/internal/storetest"
 )
 
@@ -145,5 +147,33 @@ func TestMountChanges(t *testing.T) {
 	}
 	if res := storetest.Index(t, s, "one", root); res.Changed != 0 {
 		t.Errorf("%+v", res)
+	}
+}
+
+// Runs for different repositories can happen at the same time.
+func TestTogether(t *testing.T) {
+	s := storetest.Open(t)
+	files := map[string]string{}
+	for i := range 40 {
+		files[fmt.Sprintf("f%d.go", i)] = fmt.Sprintf("package p\n\nfunc A%d() {}\n\nfunc B%d() { A%d() }\n", i, i, i)
+	}
+	errs := make(chan error, 8)
+	for i := range cap(errs) {
+		root := t.TempDir()
+		storetest.Write(t, root, files)
+		go func() {
+			var err error
+			for j := range 5 {
+				if err == nil {
+					_, err = index.Run(t.Context(), s, nil, fmt.Sprintf("r%d-%d", i, j), root)
+				}
+			}
+			errs <- err
+		}()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
 	}
 }

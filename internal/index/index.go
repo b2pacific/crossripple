@@ -598,8 +598,18 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 			symbols += int64(len(f.code.Symbols))
 		}
 	}
-	// Numbers are taken in advance, so everything can be copied at once.
+	// Numbers are taken in advance, so everything can be copied at once. Another
+	// run must not take some in between. The lock is not kept until the end of the
+	// transaction, as two of these could then wait for each other.
 	next := func(table string, n int64) (first int64, err error) {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_lock(hashtext('crossripple numbers'))`); err != nil {
+			return 0, err
+		}
+		defer func() {
+			if _, bad := tx.Exec(ctx, `SELECT pg_advisory_unlock(hashtext('crossripple numbers'))`); err == nil {
+				err = bad
+			}
+		}()
 		err = tx.QueryRow(ctx, `SELECT setval(pg_get_serial_sequence($1, 'id'), nextval(pg_get_serial_sequence($1, 'id')) + $2) - $2`, table, n).Scan(&first)
 		return first, err
 	}
