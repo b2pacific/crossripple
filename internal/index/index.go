@@ -85,7 +85,7 @@ type Thread struct {
 	Past bool  // it tells what was, so a change of the code does not make it wrong
 	Pull *Pull // or nil
 	// Key is the name by which others speak of it: PAY-12, acme/orders#12,
-	// confluence:123, notion:ID or slack:CHANNEL:TIME.
+	// confluence:123, notion:ID, drive:ID or slack:CHANNEL:TIME.
 	Key, Title, Status string
 	// Hidden has further names of others, such as the addresses behind links.
 	Hidden string

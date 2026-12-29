@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,11 +18,14 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// A Client asks one server for JSON.
+// A Client asks one server for JSON, or for files if the answer goes into a
+// *[]byte.
 type Client struct {
 	Name   string // of the service, for messages
 	URL    string // without a slash at the end
 	Header http.Header
+	// Token gives the token for a request, if it is another one after some time.
+	Token func() (string, error)
 
 	mu    sync.Mutex
 	pause time.Time // no request begins before
@@ -32,6 +36,7 @@ type Error struct {
 	Name    string
 	Code    int
 	Message string
+	Limit   bool // it was too much, and can go later
 }
 
 func (e *Error) Error() string {
@@ -48,7 +53,11 @@ const (
 	tries = 6
 	// longest is the longest time that a server can make us wait.
 	longest = 5 * time.Minute
+	// largest is the most that a file can have.
+	largest = 100 << 20
 )
+
+var tooMuch = regexp.MustCompile(`"(?:userRateLimitExceeded|rateLimitExceeded)"`)
 
 // Get reads an address, which is a path on the server or begins with its URL.
 func (c *Client) Get(ctx context.Context, address string, into any) (http.Header, error) {
@@ -123,7 +132,17 @@ func (c *Client) once(ctx context.Context, method, address string, body []byte, 
 	for k, v := range c.Header {
 		req.Header[k] = v
 	}
-	req.Header.Set("Accept", "application/json")
+	if c.Token != nil {
+		t, err := c.Token()
+		if err != nil {
+			return nil, -1, err
+		}
+		req.Header.Set("Authorization", "Bearer "+t)
+	}
+	raw, file := into.(*[]byte)
+	if !file {
+		req.Header.Set("Accept", "application/json")
+	}
 	req.Header.Set("User-Agent", "crossripple")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -133,12 +152,21 @@ func (c *Client) once(ctx context.Context, method, address string, body []byte, 
 		return nil, 0, err
 	}
 	defer res.Body.Close() //nolint:errcheck // only read
+	if res.StatusCode == http.StatusOK && file {
+		*raw, err = io.ReadAll(io.LimitReader(res.Body, largest+1))
+		if err == nil && len(*raw) > largest {
+			return nil, -1, fmt.Errorf("a file of %s is larger than %d MB", c.Name, largest>>20)
+		}
+		return res.Header, 0, err
+	}
 	if res.StatusCode == http.StatusOK {
 		return res.Header, 0, json.NewDecoder(res.Body).Decode(into)
 	}
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 10_000))
-	err = &Error{c.Name, res.StatusCode, message(b)}
-	if res.StatusCode != http.StatusTooManyRequests && res.StatusCode < 500 {
+	// Google says so with 403 too.
+	limit := res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusForbidden && tooMuch.Match(b)
+	err = &Error{c.Name, res.StatusCode, message(b), limit}
+	if !limit && res.StatusCode < 500 {
 		return nil, -1, err
 	}
 	s, _ := strconv.Atoi(res.Header.Get("Retry-After"))
@@ -154,9 +182,12 @@ func message(b []byte) string {
 		Errors   []struct {
 			Title string `json:"title"`
 		} `json:"errors"`
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
 	}
 	_ = json.Unmarshal(b, &a) // what fits is there even with an error
-	all := append([]string{a.Message}, a.Messages...)
+	all := append([]string{a.Message, a.Error.Message}, a.Messages...)
 	for _, e := range a.Errors {
 		all = append(all, e.Title)
 	}

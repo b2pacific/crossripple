@@ -49,6 +49,9 @@ and what the documents say about it.
   crossripple index slack:CHANNEL [NAME]
                                the same for a channel in Slack that the app of the
                                token is in
+  crossripple index drive:FOLDER [NAME]
+                               the documents in a folder of Google Drive, which is
+                               given by its address
   crossripple index commits:PATH [NAME]
                                the messages of the commits in a clone, on its main
                                branch. Index the clone itself as well
@@ -78,7 +81,8 @@ programs, -n for the number of results.
 
 Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, EMBED_PAUSE,
 GITHUB_TOKEN, GITHUB_API_URL, ATLASSIAN_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN,
-NOTION_TOKEN, SLACK_TOKEN, RULES_DIR, ADDR, TOKENS_FILE
+NOTION_TOKEN, SLACK_TOKEN,
+GOOGLE_APPLICATION_CREDENTIALS, RULES_DIR, ADDR, TOKENS_FILE
 `
 
 func main() {
