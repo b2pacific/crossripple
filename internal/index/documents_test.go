@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/b2pacific/crossripple/internal/index"
 	"github.com/b2pacific/crossripple/internal/query"
 	"github.com/b2pacific/crossripple/internal/storetest"
 )
@@ -72,5 +73,37 @@ func TestDocuments(t *testing.T) {
 	}
 	if text, _, _, _, err := q.Read(t.Context(), "wiki", "page.html", 1, 1); err != nil || !strings.HasPrefix(text, "<title>") {
 		t.Error(text, err)
+	}
+}
+
+func TestPages(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	text := "# Refunds\n\n### One\nrefunds a\n\n### Two\nrefunds b\n\n### Three\nrefunds c\n\n## Wen Queue, 2026-01-02\n\nrefunds d\n"
+	storetest.Write(t, root, map[string]string{"pages/1.md": text, "issues/1.md": text})
+	threads := []index.Thread{{Path: "pages/1.md", Page: true}, {Path: "issues/1.md"}}
+	if _, err := index.Threads(t.Context(), s, nil, "wiki", root, "", threads); err != nil {
+		t.Fatal(err)
+	}
+	q := query.Reader{Store: s}
+	hits, _, err := q.Search(t.Context(), "refunds", 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, h := range hits {
+		if h.Path == "pages/1.md" {
+			n++
+		}
+	}
+	if n != 4 || len(hits) != 6 {
+		t.Errorf("%d of %d are from the page", n, len(hits))
+	}
+	var titles, remotes int
+	if err := s.QueryRow(t.Context(), `SELECT count(*) FROM chunk WHERE words @@ 'queue:A'`).Scan(&titles); err != nil || titles != 0 {
+		t.Error("a name counts as a title", titles, err)
+	}
+	if err := s.QueryRow(t.Context(), `SELECT cardinality(remotes) FROM repo WHERE name = 'wiki'`).Scan(&remotes); err != nil || remotes != 0 {
+		t.Error(remotes, err)
 	}
 }

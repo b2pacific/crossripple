@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "10"
+const version = "11"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -54,7 +54,8 @@ type file struct {
 	doc                 bool  // written for people
 	converted           bool  // the text is not what the file has
 	problem             error // of a document
-	thread              bool
+	thread              bool  // a discussion
+	signed              bool  // the headings of comments say who wrote them
 	pull                *Pull
 	code                *source.File
 	consts              []source.Const // that other files can use
@@ -78,6 +79,7 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 // A Thread is a discussion, such as an issue, in a file of its own.
 type Thread struct {
 	Path string
+	Page bool  // a document of its own, and not one text for each comment
 	Pull *Pull // or nil
 }
 
@@ -89,13 +91,13 @@ type Pull struct {
 }
 
 // Threads is like Files for the discussions about the repository remote, which
-// is OWNER/NAME.
+// is OWNER/NAME, or "" if they belong to none.
 func Threads(ctx context.Context, s *store.Store, rules contract.Rules, name, root, remote string, threads []Thread) (*Result, error) {
-	return run(ctx, s, rules, name, root, nil, &about{[]string{strings.ToLower(remote)}, threads})
+	return run(ctx, s, rules, name, root, nil, &about{remote, threads})
 }
 
 type about struct {
-	remotes []string
+	remote  string
 	threads []Thread
 }
 
@@ -108,11 +110,14 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 		return nil, err
 	}
 	remotes, prefix := []string{}, ""
-	pulls := map[string]*Pull{}
+	known := map[string]Thread{}
 	if talk != nil {
-		remotes, files = talk.remotes, []string{}
+		files = []string{}
+		if talk.remote != "" {
+			remotes = append(remotes, strings.ToLower(talk.remote))
+		}
 		for _, t := range talk.threads {
-			files, pulls[t.Path] = append(files, t.Path), t.Pull
+			files, known[t.Path] = append(files, t.Path), t
 		}
 	} else if files == nil {
 		remotes, prefix = origin(ctx, root)
@@ -149,8 +154,9 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 				if f.converted {
 					f.hash = sum("converted\x00" + f.hash)
 				}
-				f.thread = talk != nil
-				if f.pull = pulls[f.path]; f.pull != nil {
+				t := known[f.path]
+				f.signed, f.thread, f.pull = talk != nil, talk != nil && !t.Page, t.Pull
+				if f.pull != nil {
 					f.hash = sum(fmt.Sprintf("%s %d %q %q %q", f.hash, f.pull.Number, f.pull.Title, f.pull.Status, f.pull.Files))
 				}
 				return all || had[f.path] != f.hash
@@ -609,7 +615,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 			}
 			seen := Seen(f.path, c.Title, c.Text)
 			heading := c.Title
-			if f.thread { // who wrote a comment is not what it is about
+			if f.signed { // who wrote a comment is not what it is about
 				heading = author.ReplaceAllString(heading, "")
 			}
 			chunkRows = append(chunkRows, []any{id, repo, sym, c.Title, c.Start, c.End, c.Text, sum(seen), !chunk.Noise(c.Text), f.doc, strings.Join(chunk.Words(f.path+" "+heading), " "), strings.Join(chunk.Words(c.Text), " ")})

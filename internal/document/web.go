@@ -17,6 +17,12 @@ import (
 	"golang.org/x/net/html/charset"
 )
 
+// HTML gets the text of a page or a part of one, which is UTF-8.
+func HTML(s string) (string, error) {
+	text, err := page([]byte("<meta charset=utf-8>" + s))
+	return tidy(text), err
+}
+
 // page reads HTML.
 func page(b []byte) (string, error) {
 	r, err := charset.NewReader(bytes.NewReader(b), "text/html")
@@ -29,16 +35,16 @@ func page(b []byte) (string, error) {
 	}
 	out := &strings.Builder{}
 	var name string
-	var h1 bool
+	var h1, line bool // line: all of it goes on one line
 	var visit func(n *html.Node, pre bool)
 	inner := func(n *html.Node) string {
-		all := out
-		out = &strings.Builder{}
+		all, was := out, line
+		out, line = &strings.Builder{}, true
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			visit(c, false)
 		}
 		s := out.String()
-		out = all
+		out, line = all, was
 		return s
 	}
 	visit = func(n *html.Node, pre bool) {
@@ -49,7 +55,7 @@ func page(b []byte) (string, error) {
 			}
 			text := oneLine(n.Data)
 			if text == "" {
-				if n.Data != "" {
+				if n.Data != "" && (n.Parent == nil || n.Parent.DataAtom != atom.Li || !first(n)) {
 					out.WriteByte(' ')
 				}
 				return
@@ -89,8 +95,14 @@ func page(b []byte) (string, error) {
 			out.WriteString("\n- ")
 		case atom.Pre:
 			pre, block = true, true
+			if code := inner(n); !line && !strings.Contains(code, "```") {
+				// Else a comment in a script is taken for a heading.
+				out.WriteString("\n```")
+				defer out.WriteString("```\n")
+			}
 		case atom.P, atom.Div, atom.Ul, atom.Ol, atom.Table, atom.Section, atom.Article, atom.Blockquote, atom.Dt, atom.Dd:
-			block = true
+			// The first paragraph of a point stands beside its dash.
+			block = n.DataAtom != atom.P || n.Parent == nil || n.Parent.DataAtom != atom.Li || !first(n)
 		}
 		if block {
 			out.WriteByte('\n')
@@ -108,6 +120,16 @@ func page(b []byte) (string, error) {
 		text = title(1, name) + text
 	}
 	return text, nil
+}
+
+// first says whether nothing but space is before n.
+func first(n *html.Node) bool {
+	for p := n.PrevSibling; p != nil; p = p.PrevSibling {
+		if p.Type != html.TextNode || strings.TrimSpace(p.Data) != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // letter reads a mail. Its attachments are only named.

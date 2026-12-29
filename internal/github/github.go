@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/remote"
 )
 
 const public = "https://api.github.com"
@@ -37,11 +38,11 @@ type Client struct {
 // New makes a client with the settings of the environment. Without a token
 // there, it takes the one of the gh program.
 func New(ctx context.Context) (*Client, error) {
-	dir, err := folder()
+	dir, err := remote.Folder()
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{URL: strings.TrimSuffix(os.Getenv("GITHUB_API_URL"), "/"), Dir: dir}
+	c := &Client{URL: strings.TrimSuffix(os.Getenv("GITHUB_API_URL"), "/"), Dir: filepath.Join(dir, "github")}
 	if c.URL == "" {
 		c.URL = public
 	}
@@ -56,11 +57,6 @@ func New(ctx context.Context) (*Client, error) {
 		}
 	}
 	return c, nil
-}
-
-func folder() (string, error) {
-	dir, err := os.UserCacheDir()
-	return filepath.Join(dir, "crossripple", "github"), err
 }
 
 type user struct {
@@ -134,14 +130,8 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 		return "", nil, fmt.Errorf("%q is not OWNER/REPO", repo)
 	}
 	dir := filepath.Join(c.Dir, filepath.FromSlash(strings.ToLower(repo)))
-	saved := filepath.Join(dir, "state.json")
 	var st state
-	if b, err := os.ReadFile(saved); err == nil && !full { // #nosec G304 -- the name was checked
-		if json.Unmarshal(b, &st) != nil {
-			st = state{} // everything is read again
-		}
-	}
-	if st.Issues == nil || st.Comments == nil || st.Reviews == nil {
+	if full || !remote.Load(dir, &st) || st.Issues == nil || st.Comments == nil || st.Reviews == nil {
 		st = state{Issues: map[int]issue{}, Comments: map[int64]comment{}, Reviews: map[int64]comment{}}
 	}
 
@@ -191,80 +181,12 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 		maps.Copy(st.Files, files)
 	}
 
-	root = filepath.Join(dir, "text")
+	root = remote.Texts(dir)
 	threads, texts := st.texts()
-	if err := write(root, texts); err != nil {
+	if err := remote.Write(root, texts); err != nil {
 		return "", nil, err
 	}
-	b, err := json.Marshal(st)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := os.WriteFile(saved+".new", b, 0o600); err != nil {
-		return "", nil, err
-	}
-	return root, threads, os.Rename(saved+".new", saved)
-}
-
-// Forget deletes the files of a repository, if the folder is one that Sync made.
-func Forget(root string) error {
-	dir, err := folder()
-	if err != nil {
-		return nil // then Sync made none
-	}
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return nil
-	}
-	rel, err := filepath.Rel(dir, root)
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil
-	}
-	if parts := strings.Split(filepath.ToSlash(rel), "/"); len(parts) != 3 || parts[2] != "text" {
-		return nil
-	}
-	if err := os.RemoveAll(filepath.Dir(root)); err != nil {
-		return err
-	}
-	_ = os.Remove(filepath.Dir(filepath.Dir(root))) // the owner, if there is nothing else
-	return nil
-}
-
-// write makes the folder have these files and no others.
-func write(root string, texts map[string]string) error {
-	for _, d := range []string{"issues", "pulls"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
-			return err
-		}
-	}
-	for p, text := range texts {
-		at := filepath.Join(root, filepath.FromSlash(p))
-		if b, err := os.ReadFile(at); err == nil && string(b) == text { // #nosec G304 -- our own file
-			continue
-		}
-		if err := os.WriteFile(at, []byte(text), 0o600); err != nil {
-			return err
-		}
-	}
-	// Nothing outside of the folder can be deleted by way of a link in it.
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer dir.Close() //nolint:errcheck // nothing is open for writing
-	for _, d := range []string{"issues", "pulls"} {
-		es, err := os.ReadDir(filepath.Join(root, d))
-		if err != nil {
-			return err
-		}
-		for _, e := range es {
-			if p := d + "/" + e.Name(); texts[p] == "" {
-				if err := dir.Remove(p); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
+	return root, threads, remote.Save(dir, st)
 }
 
 // all reads a list to its end. The oldest come first: what is new then comes at
