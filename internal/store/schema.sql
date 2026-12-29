@@ -4,7 +4,7 @@ CREATE TABLE repo (
   root       text NOT NULL,             -- the folder on this computer
   version    text NOT NULL DEFAULT '',  -- of the program that read it
   consts     text NOT NULL DEFAULT '',  -- hash of all constants
-  remotes    text[] NOT NULL DEFAULT '{}', -- as owner/name in small letters
+  remotes    text[] NOT NULL DEFAULT '{}', -- as owner/name in small letters, and the folder of git
   prefix     text NOT NULL DEFAULT '',  -- the folder below the top of the clone
   indexed_at timestamptz
 );
@@ -80,12 +80,13 @@ CREATE TABLE link (
 CREATE INDEX link_file ON link (file_id);
 CREATE INDEX link_repo ON link (repo_id);
 
--- A pull request that changed files, or will. Its repository in the index is not
+-- A pull request that changed files, or will, or a commit. Its repository in the index is not
 -- the one of the code, but has the same remote.
 CREATE TABLE pull (
   file_id bigint NOT NULL REFERENCES file ON DELETE CASCADE,
   repo_id bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
-  number  int NOT NULL,
+  commit  boolean NOT NULL,
+  number  bigint NOT NULL,              -- or the time of a commit, in seconds
   title   text NOT NULL,
   status  text NOT NULL,
   paths   text[] NOT NULL

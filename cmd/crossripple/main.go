@@ -27,6 +27,7 @@ import (
 	"github.com/b2pacific/crossripple/internal/diff"
 	"github.com/b2pacific/crossripple/internal/embed"
 	"github.com/b2pacific/crossripple/internal/github"
+	"github.com/b2pacific/crossripple/internal/history"
 	"github.com/b2pacific/crossripple/internal/index"
 	"github.com/b2pacific/crossripple/internal/notion"
 	"github.com/b2pacific/crossripple/internal/query"
@@ -53,6 +54,9 @@ and what the documents say about it.
   crossripple index slack:CHANNEL [NAME]
                                the same for a channel in Slack that the app of the
                                token is in
+  crossripple index commits:PATH [NAME]
+                               the messages of the commits in a clone, on its main
+                               branch. Index the clone itself as well
   crossripple repos               list the repositories
   crossripple remove NAME         forget a repository or a folder
 
@@ -300,6 +304,9 @@ var sources = map[string]func(ctx context.Context, what string, full bool, log i
 		}
 		return c.Sync(ctx, what, full)
 	},
+	"commits": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
+		return history.Sync(ctx, what, full, log)
+	},
 	"slack": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
 		c, err := slack.New(log)
 		if err != nil {
@@ -323,13 +330,29 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 		if kind == "slack" {
 			what = strings.TrimPrefix(what, "#")
 		}
+		if kind == "commits" {
+			if in, ok := strings.CutPrefix(what, "~/"); ok { // the shell leaves it after a colon
+				home, err := os.UserHomeDir()
+				if err != nil {
+					return err
+				}
+				what = filepath.Join(home, in)
+			}
+			var err error
+			if what, err = filepath.Abs(what); err != nil {
+				return err
+			}
+		}
 		if name = what; kind != "github" { // which has an owner before the name
-			name = kind + "/" + what
+			name = kind + "/" + filepath.Base(what)
 		}
 		read = func() (*index.Result, error) {
 			root, threads, err := sources[kind](ctx, what, full, log)
 			if err != nil {
 				return nil, err
+			}
+			if kind == "commits" {
+				return index.Commits(ctx, s, rules, name, root, what, threads)
 			}
 			about := ""
 			if kind == "github" {

@@ -426,7 +426,9 @@ type Impact struct {
 	Documents []Document `json:"documents"`
 	// Pulls changed the files of the change, or will. The newest come first.
 	Pulls []Pull `json:"pulls"`
-	Cut   bool   `json:"cut,omitempty"` // there is more
+	// Commits are like Pulls, where there is no pull request in the index.
+	Commits []Pull `json:"commits"`
+	Cut     bool   `json:"cut,omitempty"` // there is more
 }
 
 const most = 300
@@ -453,7 +455,7 @@ func (q Reader) ImpactOf(ctx context.Context, repo string, fs []Function) (*Impa
 	}
 	start, err := pgx.CollectRows(rows, scanSymbol)
 	if err != nil || len(start) == 0 {
-		return &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}, Pulls: []Pull{}}, err
+		return &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}, Pulls: []Pull{}, Commits: []Pull{}}, err
 	}
 	return q.impact(ctx, repo, "", start)
 }
@@ -464,7 +466,7 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 	if err != nil {
 		return nil, err
 	}
-	im := &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}, Pulls: []Pull{}}
+	im := &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}, Pulls: []Pull{}, Commits: []Pull{}}
 	seen := map[string]bool{}
 	add := func(s Step) {
 		key := fmt.Sprint(s.Repo, s.Path, s.symbol)
@@ -537,7 +539,10 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 	if im.Documents, err = q.documents(ctx, im, roots); err != nil {
 		return nil, err
 	}
-	im.Pulls, err = q.pulls(ctx, im)
+	if im.Pulls, err = q.pulls(ctx, im, false); err != nil {
+		return nil, err
+	}
+	im.Commits, err = q.pulls(ctx, im, true)
 	return im, err
 }
 
@@ -610,10 +615,15 @@ func (im *Impact) Write(out io.Writer) {
 	for _, d := range im.Documents {
 		fmt.Fprintf(out, "  %s/%s:%d  %s (names %s)\n", d.Repo, d.Path, d.Line, d.Title, d.About)
 	}
-	if len(im.Pulls) > 0 {
-		fmt.Fprintln(out, "\nThe last pull requests that touch the same files:")
+	writePulls(out, "\nThe last pull requests that touch the same files:", im.Pulls)
+	writePulls(out, "\nThe last commits that touch the same files:", im.Commits)
+}
+
+func writePulls(out io.Writer, title string, pulls []Pull) {
+	if len(pulls) > 0 {
+		fmt.Fprintln(out, title)
 	}
-	for _, p := range im.Pulls {
+	for _, p := range pulls {
 		fmt.Fprintf(out, "  %s/%s  %s (%s, %s)\n", p.Repo, p.Path, p.Title, p.Status, strings.Join(p.Files, ", "))
 		for _, s := range p.Reasons {
 			fmt.Fprintf(out, "    for %s  %s/%s\n", s.name(), s.Repo, s.Path)

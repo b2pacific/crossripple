@@ -7,8 +7,8 @@ import (
 
 // Ref is the kind of a mention that names an issue, a pull request or a page.
 // Its key is one of these, in small letters: pay-12, acme/orders#12,
-// confluence:123, notion:0123456789abcdef0123456789abcdef, or for a thread in
-// Slack slack:c123:1700000000.000100.
+// confluence:123, notion:0123456789abcdef0123456789abcdef, slack:c123:1700000000.000100
+// for a thread in Slack, or commit: with its whole number.
 const Ref = "ref"
 
 var (
@@ -17,6 +17,7 @@ var (
 	foreign  = regexp.MustCompile(`\b([\w-]+/[\w.-]+)#([1-9][0-9]*)\b`)
 	onGitHub = regexp.MustCompile(`//[^/\s]+/([\w-]+/[\w.-]+)/(?:issues|pull)/([1-9][0-9]*)\b`)
 	inWiki   = regexp.MustCompile(`/wiki/(?:spaces/[^/\s]+/(?:pages|blog/\d{4}/\d\d/\d\d)/(?:edit-v2/)?|pages/viewpage\.action\?pageId=)([0-9]+)\b`)
+	changed  = regexp.MustCompile(`/commit/([0-9a-f]{40})\b`)
 	inSlack  = regexp.MustCompile(`/archives/([A-Z0-9]+)/p(\d{10})(\d{6})\b(?:\?thread_ts=(\d{10}\.\d{6})\b)?`)
 	inNotion = regexp.MustCompile(`\bnotion\.(?:so|site|com)/[^\s"'<>()\[\]]*?([0-9a-f]{32})\b`)
 )
@@ -64,6 +65,9 @@ func Refs(text, home string) []Mention {
 		}
 		for _, m := range inWiki.FindAllStringSubmatch(l, -1) {
 			add("confluence:" + m[1])
+		}
+		for _, m := range changed.FindAllStringSubmatch(l, -1) {
+			add("commit:" + m[1])
 		}
 		for _, m := range inSlack.FindAllStringSubmatch(l, -1) {
 			at := m[2] + "." + m[3]
