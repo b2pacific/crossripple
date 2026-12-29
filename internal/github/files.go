@@ -17,16 +17,23 @@ const mostFiles = 100
 
 const together = 50 // pull requests in one question
 
+// A change is what a pull request does. The name of its branch often has the key
+// of an issue.
+type change struct {
+	Files  []string
+	Branch string
+}
+
 // changed gets the files that pull requests change. The other interface of
 // GitHub would need a request for each of them.
-func (c *Client) changed(ctx context.Context, repo string, numbers []int) (map[int][]string, error) {
+func (c *Client) changed(ctx context.Context, repo string, numbers []int) (map[int]change, error) {
 	owner, name, _ := strings.Cut(repo, "/")
-	out := map[int][]string{}
+	out := map[int]change{}
 	for part := range slices.Chunk(numbers, together) {
 		var q strings.Builder
 		q.WriteString("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {")
 		for _, n := range part {
-			fmt.Fprintf(&q, " p%d: pullRequest(number: %d) { files(first: %d) { totalCount nodes { path } } }", n, n, mostFiles)
+			fmt.Fprintf(&q, " p%d: pullRequest(number: %d) { headRefName files(first: %d) { totalCount nodes { path } } }", n, n, mostFiles)
 		}
 		q.WriteString(" } }")
 		body, err := json.Marshal(map[string]any{"query": q.String(), "variables": map[string]string{"owner": owner, "name": name}})
@@ -36,7 +43,8 @@ func (c *Client) changed(ctx context.Context, repo string, numbers []int) (map[i
 		var answer struct {
 			Data struct {
 				Repository map[string]*struct {
-					Files *struct {
+					Branch string `json:"headRefName"`
+					Files  *struct {
 						Total int                     `json:"totalCount"`
 						Nodes []struct{ Path string } `json:"nodes"`
 					} `json:"files"`
@@ -56,14 +64,16 @@ func (c *Client) changed(ctx context.Context, repo string, numbers []int) (map[i
 			return nil, errors.New("changed files of " + repo + ": GitHub gave no answer")
 		}
 		for _, n := range part {
-			out[n] = []string{} // it was asked for
-			p := answer.Data.Repository[fmt.Sprint("p", n)]
-			if p == nil || p.Files == nil || p.Files.Total > mostFiles {
-				continue
+			var x change
+			if p := answer.Data.Repository[fmt.Sprint("p", n)]; p != nil {
+				x.Branch = p.Branch
+				if p.Files != nil && p.Files.Total <= mostFiles {
+					for _, f := range p.Files.Nodes {
+						x.Files = append(x.Files, f.Path)
+					}
+				}
 			}
-			for _, f := range p.Files.Nodes {
-				out[n] = append(out[n], f.Path)
-			}
+			out[n] = x // also if there is nothing, as it was asked for
 		}
 	}
 	return out, nil

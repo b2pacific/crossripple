@@ -158,7 +158,7 @@ func TestConfluence(t *testing.T) {
 		"10": `"title":"Home","version":{"number":1,"createdAt":"2026-01-01T00:00:00Z","authorId":"a"}`,
 		"11": `"title":"Refunds","parentId":"10","version":{"number":2,"createdAt":"2026-01-02T00:00:00Z","authorId":"a"},"_links":{"webui":"/spaces/ENG/pages/11"}`,
 	}
-	bodies := map[string]string{"10": "<p>Hello</p>", "11": `<h1>Rules</h1><p>Ask <ac:link><ri:user ri:account-id="b" /></ac:link></p>`}
+	bodies := map[string]string{"10": `<p>Hello <ac:link><ri:page ri:content-title="Refunds" /></ac:link> <a href="https://github.com/a/b/pull/1?x=1&amp;y=2">x</a><ac:parameter ac:name="key">PAY-2</ac:parameter></p>`, "11": `<h1>Rules</h1><p>Ask <ac:link><ri:user ri:account-id="b" /></ac:link></p>`}
 	comments := map[string]int{"20": 1}
 	var asked []string
 	c := site(t, func(w http.ResponseWriter, r *http.Request) {
@@ -230,6 +230,9 @@ func TestConfluence(t *testing.T) {
 		for _, th := range threads {
 			if !th.Page {
 				t.Error("this is a page")
+			}
+			if th.Key == "confluence:10" && th.Hidden != "https://github.com/a/b/pull/1?x=1&y=2\n/wiki/pages/viewpage.action?pageId=11\nPAY-2" {
+				t.Errorf("%+v", th)
 			}
 		}
 		return root

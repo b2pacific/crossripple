@@ -17,7 +17,7 @@ var schema string
 
 // version of the tables. The index can be made again at any time, so there are
 // no migrations: if the version is another one, the tables are made new.
-const version = 4
+const version = 5
 
 // space is the schema that holds the tables. Nothing else in the database is
 // touched.

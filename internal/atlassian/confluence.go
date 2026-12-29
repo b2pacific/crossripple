@@ -326,6 +326,12 @@ func (c *Client) pages(w *wiki, space string) (threads []index.Thread, texts map
 		remarks[r.Page] = append(remarks[r.Page], r.Said)
 	}
 	read := func(s string) string { return plain(storage(s, w.People)) }
+	named := map[string]string{} // the pages by their title, which is there once in a space
+	for id, p := range w.Pages {
+		if !p.Post {
+			named[p.Title] = id
+		}
+	}
 	texts = map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(w.Pages)) {
 		p := w.Pages[id]
@@ -349,12 +355,31 @@ func (c *Client) pages(w *wiki, space string) (threads []index.Thread, texts map
 			b.WriteString("\n" + text + "\n")
 		}
 		talk(&b, remarks[id], read)
-		t := index.Thread{Path: folder + "/" + id + ".md", Page: true}
+		hidden := links(p.Body.Storage.Value, remarks[id])
+		for _, s := range append([]said{{HTML: p.Body.Storage.Value}}, remarks[id]...) {
+			for _, m := range within.FindAllString(s.HTML, -1) {
+				if to := titleOf.FindStringSubmatch(m); to != nil && !strings.Contains(m, "ri:space-key=") && named[html.UnescapeString(to[1])] != "" {
+					hidden += "\n/wiki/pages/viewpage.action?pageId=" + named[html.UnescapeString(to[1])]
+				}
+			}
+			for _, m := range issueOf.FindAllStringSubmatch(s.HTML, -1) {
+				hidden += "\n" + m[1]
+			}
+		}
+		t := index.Thread{Path: folder + "/" + id + ".md", Page: true, Key: "confluence:" + id, Title: remote.Line(p.Title), Hidden: hidden}
 		threads = append(threads, t)
 		texts[t.Path] = b.String()
 	}
 	return threads, texts
 }
+
+var (
+	// A link to a page has its title, and the space only if it is another one.
+	within  = regexp.MustCompile(`<ri:page\b[^>]*>`)
+	titleOf = regexp.MustCompile(`\bri:content-title="([^"]*)"`)
+	// An issue of Jira that a page shows.
+	issueOf = regexp.MustCompile(`<ac:parameter ac:name="key">\s*([A-Z][A-Z0-9_]+-[0-9]+)\s*</ac:parameter>`)
+)
 
 var (
 	cdata = regexp.MustCompile(`(?s)<!\[CDATA\[(.*?)\]\]>`)

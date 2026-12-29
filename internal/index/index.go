@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "11"
+const version = "12"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -57,6 +57,7 @@ type file struct {
 	thread              bool  // a discussion
 	signed              bool  // the headings of comments say who wrote them
 	pull                *Pull
+	about               Thread // if it is one
 	code                *source.File
 	consts              []source.Const // that other files can use
 	links               []contract.Link
@@ -81,6 +82,11 @@ type Thread struct {
 	Path string
 	Page bool  // a document of its own, and not one text for each comment
 	Pull *Pull // or nil
+	// Key is the name by which others speak of it: PAY-12, acme/orders#12,
+	// confluence:123 or notion:ID.
+	Key, Title, Status string
+	// Hidden has further names of others, such as the addresses behind links.
+	Hidden string
 }
 
 // A Pull is a pull request that changed files, or will.
@@ -109,12 +115,13 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return nil, err
 	}
-	remotes, prefix := []string{}, ""
+	remotes, prefix, home := []string{}, "", ""
 	known := map[string]Thread{}
 	if talk != nil {
 		files = []string{}
 		if talk.remote != "" {
-			remotes = append(remotes, strings.ToLower(talk.remote))
+			home = strings.ToLower(talk.remote)
+			remotes = append(remotes, home)
 		}
 		for _, t := range talk.threads {
 			files, known[t.Path] = append(files, t.Path), t
@@ -155,7 +162,10 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 					f.hash = sum("converted\x00" + f.hash)
 				}
 				t := known[f.path]
-				f.signed, f.thread, f.pull = talk != nil, talk != nil && !t.Page, t.Pull
+				f.signed, f.thread, f.pull, f.about = talk != nil, talk != nil && !t.Page, t.Pull, t
+				if t.Key != "" {
+					f.hash = sum(fmt.Sprintf("%s %q %q %q %q", f.hash, t.Key, t.Title, t.Status, t.Hidden))
+				}
 				if f.pull != nil {
 					f.hash = sum(fmt.Sprintf("%s %d %q %q %q", f.hash, f.pull.Number, f.pull.Title, f.pull.Status, f.pull.Files))
 				}
@@ -198,6 +208,9 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 				f.mentions = document.Mentions(f.text)
 			default:
 				f.chunks = chunk.File(f.path, f.text, f.code)
+			}
+			if !made {
+				f.mentions = append(f.mentions, refs(f, home)...)
 			}
 		})
 		var gone []string
@@ -247,9 +260,21 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	}
 	// Keeps the plans of the database good after large changes.
 	if res.Changed > 100 {
-		_, err = s.Exec(ctx, `ANALYZE file, symbol, call, link, mention, pull, chunk`)
+		_, err = s.Exec(ctx, `ANALYZE file, symbol, call, link, mention, pull, subject, chunk`)
 	}
 	return res, err
+}
+
+// refs are the issues, pull requests and pages that a file names.
+func refs(f *file, home string) []document.Mention {
+	out := document.Refs(f.text, home)
+	for _, m := range document.Refs(f.about.Hidden, "") {
+		if !slices.ContainsFunc(out, func(o document.Mention) bool { return o.Key == m.Key }) {
+			m.Line = 1 // the text does not show it
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func fingerprint(rules contract.Rules) string {
@@ -557,7 +582,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 	if err != nil {
 		return err
 	}
-	var fileRows, constRows, symbolRows, callRows, linkRows, mentionRows, pullRows, chunkRows [][]any
+	var fileRows, constRows, symbolRows, callRows, linkRows, mentionRows, pullRows, subjectRows, chunkRows [][]any
 	for i, f := range files {
 		id := fileID + int64(i)
 		lang := ""
@@ -589,6 +614,9 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		fileRows = append(fileRows, []any{id, repo, f.path, f.hash, lang, f.service, isTest(f.path) && !f.converted, f.doc, f.thread})
 		if p := f.pull; p != nil {
 			pullRows = append(pullRows, []any{id, repo, p.Number, p.Title, p.Status, append([]string{}, p.Files...)})
+		}
+		if t := f.about; t.Key != "" {
+			subjectRows = append(subjectRows, []any{id, t.Key, t.Title, t.Status})
 		}
 		for _, l := range f.links {
 			var sym *int64
@@ -633,6 +661,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		{"link", []string{"file_id", "repo_id", "symbol_id", "symbol", "kind", "role", "key", "method", "path", "host", "open", "target", "line", "rule"}, linkRows},
 		{"mention", []string{"file_id", "repo_id", "kind", "key", "method", "path", "line", "title"}, mentionRows},
 		{"pull", []string{"file_id", "repo_id", "number", "title", "status", "paths"}, pullRows},
+		{"subject", []string{"file_id", "key", "title", "status"}, subjectRows},
 	} {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, t.columns, pgx.CopyFromRows(t.rows)); err != nil {
 			return fmt.Errorf("%s: %w", t.table, err)

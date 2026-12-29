@@ -15,7 +15,7 @@ import (
 // texts writes each issue and pull request as Markdown. What programs write in
 // comments and pull requests is left out: test reports and lists of versions
 // would hide what people say.
-func (st *state) texts() ([]index.Thread, map[string]string) {
+func (st *state) texts(repo string) ([]index.Thread, map[string]string) {
 	type said struct {
 		comment
 		review bool
@@ -56,9 +56,12 @@ func (st *state) texts() ([]index.Thread, map[string]string) {
 		if i.Pull != nil {
 			folder = "pulls"
 		}
-		t := index.Thread{Path: fmt.Sprintf("%s/%d.md", folder, n)}
+		t := index.Thread{
+			Path: fmt.Sprintf("%s/%d.md", folder, n), Key: fmt.Sprintf("%s#%d", repo, n), Title: remote.Line(i.Title), Status: i.now(),
+			Hidden: strings.ToUpper(st.Changes[n].Branch), // as in fix/pay-12-retry
+		}
 		if i.changes() {
-			t.Pull = &index.Pull{Number: n, Title: remote.Line(i.Title), Status: i.now(), Files: st.Files[n]}
+			t.Pull = &index.Pull{Number: n, Title: t.Title, Status: t.Status, Files: st.Changes[n].Files}
 		}
 		threads = append(threads, t)
 		out[t.Path] = b.String()

@@ -80,6 +80,13 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 		}
 		return q.Impact(r.Context(), r.URL.Query().Get("repo"), text)
 	})
+	api("about", func(q query.Reader, r *http.Request) (any, error) {
+		text, err := need(r, "q")
+		if err != nil {
+			return nil, err
+		}
+		return q.About(r.Context(), text)
+	})
 	api("map", func(q query.Reader, r *http.Request) (any, error) {
 		g, err := q.Within(r.URL.Query()["repo"]).Graph(r.Context())
 		if err != nil {
