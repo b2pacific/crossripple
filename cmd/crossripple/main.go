@@ -22,18 +22,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/b2pacific/crossripple/internal/atlassian"
 	"github.com/b2pacific/crossripple/internal/contract"
 	"github.com/b2pacific/crossripple/internal/diff"
 	"github.com/b2pacific/crossripple/internal/embed"
-	"github.com/b2pacific/crossripple/internal/github"
-	"github.com/b2pacific/crossripple/internal/history"
-	"github.com/b2pacific/crossripple/internal/index"
-	"github.com/b2pacific/crossripple/internal/notion"
 	"github.com/b2pacific/crossripple/internal/query"
 	"github.com/b2pacific/crossripple/internal/remote"
 	"github.com/b2pacific/crossripple/internal/server"
-	"github.com/b2pacific/crossripple/internal/slack"
+	"github.com/b2pacific/crossripple/internal/sources"
 	"github.com/b2pacific/crossripple/internal/store"
 	"github.com/b2pacific/crossripple/internal/tools"
 )
@@ -57,6 +52,8 @@ and what the documents say about it.
   crossripple index commits:PATH [NAME]
                                the messages of the commits in a clone, on its main
                                branch. Index the clone itself as well
+  crossripple sync [FILE]         index everything that FILE names, crossripple.yaml
+                               if not given. An error of one does not stop the others
   crossripple repos               list the repositories
   crossripple remove NAME         forget a repository or a folder
 
@@ -115,7 +112,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	asJSON := fs.Bool("json", false, "print JSON")
 	only := fs.String("only", "", "for search: `code or docs`")
 	exitCode := fs.Bool("exit-code", false, "for diff: end with 2 if something breaks")
-	full := fs.Bool("full", false, "for index of github, jira, confluence, notion and slack: get everything again")
+	full := fs.Bool("full", false, "for index and sync: get everything again that is not a file here")
 	n := fs.Int("n", 8, "number of results")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -130,7 +127,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		}
 		return nil
 	}
-	commands := []string{"index", "repos", "remove", "search", "impact", "about", "map", "lost", "diff", "serve", "mcp"}
+	commands := []string{"index", "sync", "repos", "remove", "search", "impact", "about", "map", "lost", "diff", "serve", "mcp"}
 	if !slices.Contains(commands, args[0]) {
 		return fmt.Errorf("there is no command %q; see crossripple help", args[0])
 	}
@@ -169,6 +166,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 			return err
 		}
 		return doIndex(ctx, s, client, rest, *full, out, log)
+	case "sync":
+		return doSync(ctx, s, client, rest, *full, out, log)
 	case "diff":
 		if err := need(1, "a folder"); err != nil {
 			return err
@@ -270,120 +269,51 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	})
 }
 
-// sources get what is not on this computer, and write it into a folder.
-var sources = map[string]func(ctx context.Context, what string, full bool, log io.Writer) (root string, threads []index.Thread, err error){
-	"github": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
-		c, err := github.New(ctx)
-		if err != nil {
-			return "", nil, err
-		}
-		root, threads, err := c.Sync(ctx, what, full)
-		if err == nil && c.Token == "" {
-			fmt.Fprintln(log, "without a token, GitHub does not say which files a pull request changes")
-		}
-		return root, threads, err
-	},
-	"jira": func(ctx context.Context, what string, full bool, _ io.Writer) (string, []index.Thread, error) {
-		c, err := atlassian.New()
-		if err != nil {
-			return "", nil, err
-		}
-		return c.Jira(ctx, what, full)
-	},
-	"confluence": func(ctx context.Context, what string, full bool, _ io.Writer) (string, []index.Thread, error) {
-		c, err := atlassian.New()
-		if err != nil {
-			return "", nil, err
-		}
-		return c.Confluence(ctx, what, full)
-	},
-	"notion": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
-		c, err := notion.New(log)
-		if err != nil {
-			return "", nil, err
-		}
-		return c.Sync(ctx, what, full)
-	},
-	"commits": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
-		return history.Sync(ctx, what, full, log)
-	},
-	"slack": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
-		c, err := slack.New(log)
-		if err != nil {
-			return "", nil, err
-		}
-		return c.Sync(ctx, what, full)
-	},
-}
-
 func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []string, full bool, out, log io.Writer) error {
 	rules, err := contract.Load(os.Getenv("RULES_DIR"))
 	if err != nil {
 		return fmt.Errorf("rules: %w", err)
 	}
-	var name string
-	var read func() (*index.Result, error)
-	if kind, what, ok := strings.Cut(args[0], ":"); ok && sources[kind] != nil {
-		if kind == "jira" {
-			what = strings.ToUpper(what)
-		}
-		if kind == "slack" {
-			what = strings.TrimPrefix(what, "#")
-		}
-		if kind == "commits" {
-			if in, ok := strings.CutPrefix(what, "~/"); ok { // the shell leaves it after a colon
-				home, err := os.UserHomeDir()
-				if err != nil {
-					return err
-				}
-				what = filepath.Join(home, in)
-			}
-			var err error
-			if what, err = filepath.Abs(what); err != nil {
-				return err
-			}
-		}
-		if name = what; kind != "github" { // which has an owner before the name
-			name = kind + "/" + filepath.Base(what)
-		}
-		read = func() (*index.Result, error) {
-			root, threads, err := sources[kind](ctx, what, full, log)
-			if err != nil {
-				return nil, err
-			}
-			if kind == "commits" {
-				return index.Commits(ctx, s, rules, name, root, what, threads)
-			}
-			about := ""
-			if kind == "github" {
-				about = what
-			}
-			return index.Threads(ctx, s, rules, name, root, about, threads)
-		}
-	} else {
-		root, err := filepath.Abs(args[0])
-		if err != nil {
-			return err
-		}
-		name = filepath.Base(root)
-		read = func() (*index.Result, error) { return index.Run(ctx, s, rules, name, root) }
-	}
+	name := ""
 	if len(args) > 1 {
 		name = args[1]
 	}
-	res, err := read()
+	from, err := sources.Parse(args[0], name, ".")
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "%s: %d files, %d read, %d removed\n", name, res.Files, res.Changed, res.Removed)
-	if len(res.Broken) > 0 {
-		fmt.Fprintf(log, "%d files were understood only in part, such as %s\n", len(res.Broken), res.Broken[0])
+	if err := from.Index(ctx, s, rules, full, out, log); err != nil {
+		return err
 	}
-	for _, u := range res.Unread {
-		fmt.Fprintf(log, "not read: %s\n", u)
+	fill(ctx, s, client, log)
+	return nil
+}
+
+// doSync brings everything up to date that a file names.
+func doSync(ctx context.Context, s *store.Store, client *embed.Client, args []string, full bool, out, log io.Writer) error {
+	rules, err := contract.Load(os.Getenv("RULES_DIR"))
+	if err != nil {
+		return fmt.Errorf("rules: %w", err)
 	}
+	file := "crossripple.yaml"
+	if len(args) > 0 {
+		file = args[0]
+	}
+	list, err := sources.Load(file)
+	if err != nil {
+		return err
+	}
+	err = sources.Sync(ctx, s, rules, list, full, out, log)
+	if ctx.Err() == nil && !errors.Is(err, sources.ErrBusy) {
+		fill(ctx, s, client, log) // for those that worked
+	}
+	return err
+}
+
+// fill gets the vectors for the search by meaning.
+func fill(ctx context.Context, s *store.Store, client *embed.Client, log io.Writer) {
 	if client == nil {
-		return nil
+		return
 	}
 	n, err := embed.Fill(ctx, s, client, func(done, all int) { fmt.Fprintf(log, "\rembedding %d of %d", done, all) })
 	if n > 0 {
@@ -393,7 +323,6 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 		// Search by words works without vectors, so the index is not lost.
 		fmt.Fprintf(log, "embedding stopped: %v\nSearch uses words only for the rest. Run index again to go on.\n", err)
 	}
-	return nil
 }
 
 // errBroken says that a change breaks something. The report is printed already.

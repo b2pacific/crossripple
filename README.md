@@ -170,6 +170,32 @@ A thread becomes a document with its address. What is said outside of threads is
 - What bots write is left out, except where people answer to it, such as an alarm. Files are only named, not read.
 - What Slack does not show any more, as on a free plan after some time, also leaves the index.
 
+### Keep it up to date
+
+Write down once what belongs in the index, and `sync` reads all of it:
+
+```yaml
+# crossripple.yaml
+- ~/code/orders
+- commits:~/code/orders
+- github:acme/orders
+- jira:PAY
+- slack:payments
+- from: ~/wiki
+  name: handbook
+```
+
+```sh
+./bin/crossripple sync                 # or: sync PATH/OF/FILE.yaml
+0 * * * *  . ~/.crossripple.env && crossripple sync ~/crossripple.yaml     # with cron, each hour
+```
+
+- If one source fails, its old state stays, and the others go on. The command then ends with 1 and says which ones were not updated.
+- Tokens stay in the environment, as above, and not in this file. Cron does not know those of your shell, so put them in a file that only you can read, with `export` before each.
+- It does not run `git pull`. For clones that nobody works in, put that before it.
+- A sync that begins while another one is running ends at once.
+- What is in the index but not in the file stays, and `sync` says so. An empty folder is an error, as it is mostly a drive that is not connected.
+
 ### What belongs together
 
 Issues, pull requests, pages, threads in Slack, commits, documents and code name each other: by a key such as `PAY-12`, by a number such as `#12`, or by a link. `about` follows these names in both directions, whatever the source:
