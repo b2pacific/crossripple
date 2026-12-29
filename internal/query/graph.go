@@ -429,6 +429,33 @@ const most = 300
 
 // Impact follows everything that depends on a function or on a contract.
 func (q Reader) Impact(ctx context.Context, repo, what string) (*Impact, error) {
+	return q.impact(ctx, repo, what, nil)
+}
+
+// A Function is a function or a method in a file.
+type Function struct{ Path, Name string }
+
+// ImpactOf follows everything that depends on some functions of a repository.
+func (q Reader) ImpactOf(ctx context.Context, repo string, fs []Function) (*Impact, error) {
+	paths, names := make([]string, len(fs)), make([]string, len(fs))
+	for i, f := range fs {
+		paths[i], names[i] = f.Path, f.Name
+	}
+	rows, err := q.Store.Query(ctx, `SELECT s.id, r.name, f.service, f.path, s.start_line, s.full_name, f.test, s.kind, s.signature, s.end_line
+		FROM symbol s JOIN file f ON f.id = s.file_id JOIN repo r ON r.id = s.repo_id JOIN unnest($2::text[], $3::text[]) AS x(path, name) ON x.path = f.path AND x.name = s.full_name
+		WHERE r.name = $1 AND NOT f.test AND ($4::text[] IS NULL OR r.name = ANY($4)) ORDER BY f.path, s.start_line`, repo, paths, names, q.Repos)
+	if err != nil {
+		return nil, err
+	}
+	start, err := pgx.CollectRows(rows, scanSymbol)
+	if err != nil || len(start) == 0 {
+		return &Impact{Steps: []Step{}, Services: []string{}}, err
+	}
+	return q.impact(ctx, repo, "", start)
+}
+
+// impact begins at the symbols in start, or else at what.
+func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (*Impact, error) {
 	g, err := q.Graph(ctx)
 	if err != nil {
 		return nil, err
@@ -461,7 +488,10 @@ func (q Reader) Impact(ctx context.Context, repo, what string) (*Impact, error) 
 	}
 	contractOnly := len(roots) > 0
 	if len(roots) == 0 {
-		found, err := q.Symbols(ctx, repo, what)
+		found, err := start, error(nil)
+		if start == nil {
+			found, err = q.Symbols(ctx, repo, what)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -585,10 +615,12 @@ func (q Reader) Symbols(ctx context.Context, repo, name string) ([]Symbol, error
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (s Symbol, err error) {
-		err = r.Scan(&s.symbol, &s.Repo, &s.Service, &s.Path, &s.Line, &s.Symbol, &s.Test, &s.Kind, &s.Signature, &s.End)
-		return s, err
-	})
+	return pgx.CollectRows(rows, scanSymbol)
+}
+
+func scanSymbol(r pgx.CollectableRow) (s Symbol, err error) {
+	err = r.Scan(&s.symbol, &s.Repo, &s.Service, &s.Path, &s.Line, &s.Symbol, &s.Test, &s.Kind, &s.Signature, &s.End)
+	return s, err
 }
 
 func dotted(name string) string {

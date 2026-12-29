@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -27,6 +28,50 @@ type Store struct {
 	*pgxpool.Pool
 	// Vectors says whether the database can store embeddings.
 	Vectors bool
+	tx      pgx.Tx // of Try
+}
+
+// Try gives a store to do whose changes only do can see. They are never kept,
+// and what others change in the meantime is not seen.
+func (s *Store) Try(ctx context.Context, do func(*Store) error) error {
+	tx, err := s.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx)) //nolint:errcheck // the connection is closed then
+	return do(&Store{Pool: s.Pool, Vectors: s.Vectors, tx: tx})
+}
+
+// Begin starts a transaction, or a part of the one of Try.
+func (s *Store) Begin(ctx context.Context) (pgx.Tx, error) {
+	if s.tx != nil {
+		return s.tx.Begin(ctx)
+	}
+	return s.Pool.Begin(ctx)
+}
+
+// Query is the one of the pool, or of Try.
+func (s *Store) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if s.tx != nil {
+		return s.tx.Query(ctx, sql, args...)
+	}
+	return s.Pool.Query(ctx, sql, args...)
+}
+
+// QueryRow is the one of the pool, or of Try.
+func (s *Store) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if s.tx != nil {
+		return s.tx.QueryRow(ctx, sql, args...)
+	}
+	return s.Pool.QueryRow(ctx, sql, args...)
+}
+
+// Exec is the one of the pool, or of Try.
+func (s *Store) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if s.tx != nil {
+		return s.tx.Exec(ctx, sql, args...)
+	}
+	return s.Pool.Exec(ctx, sql, args...)
 }
 
 // Open connects and makes the tables if needed.
