@@ -16,6 +16,7 @@ call: [get, post, put, delete, patch, "del"]
 receiver: (?i)(axios|http|client|api|request|superagent|\bgot\b|\bky\b|fetcher|instance)[\w$]*$
 path: ["0"]
 method: [name]
+base: [0.baseURL, 0.baseUrl, 0.prefixUrl]
 ---
 id: js-request
 languages: [javascript, typescript]
@@ -25,6 +26,7 @@ role: uses
 call: [axios, request, got, "$http", ajax]
 path: ["0.url", "0.uri", "0"]
 method: ["0.method", "1.method", "=GET?"]
+base: [0.baseURL, 0.baseUrl, 0.prefixUrl]
 ---
 id: angular-http
 languages: [javascript, typescript]
@@ -44,6 +46,7 @@ call: [get, post, put, delete, patch]
 receiver: (?i)^(requests|httpx|.*(session|client|http)\w*)$
 path: ["0", url]
 method: [name]
+base: [base_url]
 ---
 id: python-request
 languages: [python]

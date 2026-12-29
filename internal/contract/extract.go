@@ -36,6 +36,7 @@ func (cs Consts) find(name string) (string, bool) {
 // Extract finds the links in a file.
 func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 	f.Outside = consts.find
+	known := imports(f)
 	var out []Link
 	add := func(l Link, r *Rule, line, symbol int) {
 		l.Rule, l.Line = r.ID, line
@@ -64,29 +65,60 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 				}
 				for _, a := range s.Annotations {
 					recv, last := cut(a.Name)
-					if !matches(r.Annotation, last) || !r.receiver.MatchString(recv) {
+					if !matches(r.Annotation, last) || !r.receiver.MatchString(recv) || annotated(s, r.Unless) != nil {
 						continue
 					}
 					resolve := resolver(f, i, s.From)
+					if f.Lang == "csharp" {
+						resolve = tokens(f, i, resolve)
+					}
 					before := r.classes(f, i)
 					if g := r.group(f, recv, -1, i, s.From, 0); g != "" {
 						before = []string{g}
 					}
-					for _, l := range r.links(a.Args, last, recv, "", before, resolve) {
-						if l.Host == "" {
-							l.Host = r.service(f, i)
+					if r.mountable(f) {
+						own := ""
+						if len(before) == 1 {
+							own = before[0]
 						}
-						add(l, r, a.Line, i)
+						if all := consts.mounted(f, recv, i, own); all != nil {
+							before = all
+						}
+					}
+					from := []source.Args{a.Args}
+					if _, ok := pick(a.Args, r.Path, resolve); !ok { // [HttpGet] [Route("{id}")]
+						if b := annotated(s, r.Beside); b != nil {
+							from = b
+						}
+					}
+					for _, args := range from {
+						for _, l := range r.links(args, last, recv, "", before, resolve) {
+							if l.Host == "" {
+								l.Host = r.service(f, i)
+							}
+							add(l, r, a.Line, i)
+						}
 					}
 				}
 			}
 			continue
+		}
+		for _, c := range f.Literals {
+			if !matches(r.Literal, c.Name) {
+				continue
+			}
+			for _, l := range r.links(c.Args, c.Name, "", "", nil, resolver(f, c.Symbol, c.At())) {
+				add(l, r, c.Line, c.Symbol)
+			}
 		}
 		for _, c := range f.Calls {
 			if !matches(r.Call, c.Name) {
 				continue
 			}
 			before := r.group(f, c.Receiver, c.On, c.Symbol, c.At(), 0)
+			if before == "" {
+				before = r.base(f, known, consts, c)
+			}
 			if before == "" && !r.receiver.MatchString(c.Receiver) {
 				continue
 			}
@@ -97,7 +129,11 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 					}
 				}
 			}
-			for _, l := range r.links(c.Args, c.Name, c.Receiver, before, nil, resolver(f, c.Symbol, c.At())) {
+			var mounted []string
+			if r.mountable(f) {
+				mounted = consts.mounted(f, c.Receiver, c.Symbol, "")
+			}
+			for _, l := range r.links(c.Args, c.Name, c.Receiver, before, mounted, resolver(f, c.Symbol, c.At())) {
 				if n := len(c.Args.List); r.Handler && n > 0 {
 					l.Symbol = handler(f, c.Args.List[n-1])
 				}
@@ -114,6 +150,30 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 		}
 	}
 	return out
+}
+
+// annotated are the arguments of the annotations of a symbol with these names.
+func annotated(s source.Symbol, names []string) (out []source.Args) {
+	for _, a := range s.Annotations {
+		if _, last := cut(a.Name); matches(names, last) {
+			out = append(out, a.Args)
+		}
+	}
+	return out
+}
+
+// tokens puts in the names that ASP.NET knows for [controller] and [action].
+func tokens(f *source.File, symbol int, resolve func(source.Value) source.Value) func(source.Value) source.Value {
+	controller := ""
+	if p := f.Symbols[symbol].Parent; p >= 0 {
+		controller = strings.ToLower(strings.TrimSuffix(f.Symbols[p].Name, "Controller"))
+	}
+	names := strings.NewReplacer("[controller]", controller, "[action]", strings.ToLower(f.Symbols[symbol].Name))
+	return func(v source.Value) source.Value {
+		v = resolve(v)
+		v.Text = names.Replace(v.Text)
+		return v
+	}
 }
 
 // handler is the name of the function that is given to a router.
@@ -191,14 +251,16 @@ func (r *Rule) links(a source.Args, name, receiver, before string, classes []str
 			continue
 		}
 		for _, m := range r.methods(a, name, receiver, &t, resolve) {
-			if r.Role == Uses && !strings.Contains(t, "/") {
+			if r.Role == Uses && !strings.Contains(t, "/") && before == "" {
 				continue // a key or a word, not a path
 			}
-			for _, c := range classes {
-				full := join(c, join(before, t))
-				if r.Role == Uses {
-					full = before + t
+			for i, c := range classes {
+				if rest := strings.TrimPrefix(t, "~"); r.Rooted && strings.HasPrefix(rest, "/") {
+					if c, t = "", rest; i > 0 {
+						break
+					}
 				}
+				full := join(c, join(before, t))
 				if l, ok := httpLink(r.Role, m, full); ok {
 					out = append(out, l)
 				}

@@ -21,6 +21,18 @@ path: ["0", template]
 method: [name]
 default: ""
 class: [Route]
+beside: [Route]
+rooted: true
+---
+id: aspnet-route
+languages: [csharp]
+kind: http
+role: provides
+annotation: [Route]
+unless: ["Http*"]
+path: ["0", template]
+class: [Route]
+rooted: true
 ---
 id: aspnet-minimal
 languages: [csharp]
