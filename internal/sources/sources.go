@@ -15,6 +15,7 @@ import (
 
 	"github.com/b2pacific/crossripple/internal/atlassian"
 	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/drive"
 	"github.com/b2pacific/crossripple/internal/github"
 	"github.com/b2pacific/crossripple/internal/history"
 	"github.com/b2pacific/crossripple/internal/index"
@@ -60,6 +61,13 @@ var remotes = map[string]func(ctx context.Context, what string, full bool, log i
 	"commits": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
 		return history.Sync(ctx, what, full, log)
 	},
+	"drive": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
+		c, err := drive.New(ctx, log)
+		if err != nil {
+			return "", nil, err
+		}
+		return c.Sync(ctx, what, full)
+	},
 	"slack": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
 		c, err := slack.New(log)
 		if err != nil {
@@ -89,6 +97,8 @@ func Parse(from, name, dir string) (Source, error) {
 	switch s.kind {
 	case "jira":
 		s.what = strings.ToUpper(s.what)
+	case "drive":
+		s.what = drive.ID(s.what)
 	case "slack":
 		s.what = strings.TrimPrefix(s.what, "#")
 	case "", "commits":

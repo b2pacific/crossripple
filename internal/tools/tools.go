@@ -13,7 +13,7 @@ import (
 	"github.com/b2pacific/crossripple/internal/query"
 )
 
-const about = `This server knows the code and the documents of a company: several repositories, how they depend on each other, folders with files such as PDF, Word and mail, issues and pull requests from GitHub, messages of commits, issues from Jira, pages from Confluence and Notion, and talk from Slack, each in one file with its address at the top.
+const about = `This server knows the code and the documents of a company: several repositories, how they depend on each other, folders with files such as PDF, Word and mail, issues and pull requests from GitHub, messages of commits, issues from Jira, pages from Confluence and Notion, documents from Google Drive, and talk from Slack, each in one file with its address at the top.
 For why something is as it is, for rules and for decisions, call search with only=docs. If you have an issue, a pull request or a page, call about to see what else belongs to it. A document can be out of date, and what somebody says in Slack is not a decision yet; where it and the code differ, say so.
 Before you change an endpoint, a message topic, a gRPC method or a shared function, call impact to see what can break, also in other repositories.
 Links are found by reading the code, not by running it. Each one says how sure it is; check the unsure ones by reading the code. An empty answer means that nothing was found, not that nothing exists.
@@ -48,7 +48,7 @@ type contractIn struct {
 }
 
 type aboutIn struct {
-	What string `json:"what" jsonschema:"the key of an issue such as PAY-12, a pull request or issue on GitHub such as acme/orders#12, the number of a commit, the address of one of these or of a page in Confluence or Notion or a thread in Slack, or repository/path of a file in the index"`
+	What string `json:"what" jsonschema:"the key of an issue such as PAY-12, a pull request or issue on GitHub such as acme/orders#12, the number of a commit, the address of one of these or of a page in Confluence or Notion, a file in Google Drive or a thread in Slack, or repository/path of a file in the index"`
 }
 
 type none struct{}

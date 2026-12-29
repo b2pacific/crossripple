@@ -22,6 +22,9 @@ func TestRefs(t *testing.T) {
 		"[a](https://www.notion.so/acme/Refunds-" + id + ")":                                      "notion:" + id,
 		"https://acme.slack.com/archives/C1/p1700000000000100":                                    "slack:c1:1700000000.000100",
 		"https://acme.slack.com/archives/C1/p1700000009000200?thread_ts=1700000000.000100&cid=C1": "slack:c1:1700000000.000100",
+		"(https://docs.google.com/document/u/0/d/1AbCdEfGhIjKlMnOpQrStUv_-x/edit#heading=h.1)":    "drive:1abcdefghijklmnopqrstuv_-x",
+		"https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvx":                               "drive:1abcdefghijklmnopqrstuvx",
+		"https://docs.google.com/document/d/e/2PACX-1vAbCdEfGhIjKlMnOp/pub":                       "",
 		"https://app.notion.com/p/" + id + "?pvs=4":                                               "notion:" + id,
 	} {
 		var got []string

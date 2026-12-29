@@ -7,8 +7,9 @@ import (
 
 // Ref is the kind of a mention that names an issue, a pull request or a page.
 // Its key is one of these, in small letters: pay-12, acme/orders#12,
-// confluence:123, notion:0123456789abcdef0123456789abcdef, slack:c123:1700000000.000100
-// for a thread in Slack, or commit: with its whole number.
+// confluence:123, notion:0123456789abcdef0123456789abcdef, drive:ID for a file in
+// Google Drive, slack:c123:1700000000.000100 for a thread in Slack, or commit:
+// with its whole number.
 const Ref = "ref"
 
 var (
@@ -19,6 +20,7 @@ var (
 	inWiki   = regexp.MustCompile(`/wiki/(?:spaces/[^/\s]+/(?:pages|blog/\d{4}/\d\d/\d\d)/(?:edit-v2/)?|pages/viewpage\.action\?pageId=)([0-9]+)\b`)
 	changed  = regexp.MustCompile(`/commit/([0-9a-f]{40})\b`)
 	inSlack  = regexp.MustCompile(`/archives/([A-Z0-9]+)/p(\d{10})(\d{6})\b(?:\?thread_ts=(\d{10}\.\d{6})\b)?`)
+	inDrive  = regexp.MustCompile(`\b(?:docs|drive)\.google\.com/(?:[^\s"'<>()]*?/d/|open\?id=)([A-Za-z0-9_-]{20,})`)
 	inNotion = regexp.MustCompile(`\bnotion\.(?:so|site|com)/[^\s"'<>()\[\]]*?([0-9a-f]{32})\b`)
 )
 
@@ -75,6 +77,9 @@ func Refs(text, home string) []Mention {
 				at = m[4]
 			}
 			add("slack:" + m[1] + ":" + at)
+		}
+		for _, m := range inDrive.FindAllStringSubmatch(l, -1) {
+			add("drive:" + m[1])
 		}
 		for _, m := range inNotion.FindAllStringSubmatch(l, -1) {
 			add("notion:" + m[1])

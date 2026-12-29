@@ -154,6 +154,20 @@ They work like GitHub: the first run reads everything, later ones what is new, a
 - Jira comments made by apps are left out. Attachments, whiteboards and archived pages are not read. In Notion, open comments on a page are read when the page itself changed, and those on a single paragraph are not.
 - `index -full` reads everything again, for changes that a service does not report.
 
+### Google Drive
+
+```sh
+export GOOGLE_APPLICATION_CREDENTIALS=~/crossripple-key.json
+./bin/crossripple index drive:https://drive.google.com/drive/folders/1AbC... handbook
+```
+
+It reads Docs, Sheets and Slides, and PDF, Office files, mail, HTML and text, in the folder and in all below it. Shared drives work too. Later runs get only what changed, and a file that was deleted or moved out of the folder leaves the index.
+
+- In a project of your own in the [Google Cloud console](https://console.cloud.google.com), switch on the Google Drive API and make a service account with a key. It needs no role there. Then share the folder with the mail address of this account, as a viewer. It sees nothing else. The key is a secret like a password.
+- If your company does not allow keys, other [default credentials](https://cloud.google.com/docs/authentication/application-default-credentials) work as well, if they have the scope `drive.readonly`.
+- **Everybody who may ask about the name sees all of it**, also files in the folder that only some people can open, if the account can.
+- Comments, pictures, drawings, forms and shortcuts are not read. Neither are files whose owner does not allow downloads, and Docs, Sheets and Slides of more than 10 MB. `index` says which ones.
+
 ### Slack
 
 ```sh
@@ -181,6 +195,8 @@ Write down once what belongs in the index, and `sync` reads all of it:
 - github:acme/orders
 - jira:PAY
 - slack:payments
+- from: drive:https://drive.google.com/drive/folders/1AbC...
+  name: policies
 - from: ~/wiki
   name: handbook
 ```
@@ -258,6 +274,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | git | messages of commits |
 | GitHub | issues and pull requests, with their comments |
 | Jira, Confluence, Notion | issues, pages and blog posts, with their comments |
+| Google Drive | Docs, Sheets, Slides and other documents |
 | Slack | threads and other messages of a channel |
 
 ## How it works
@@ -289,7 +306,7 @@ What a token does not open is left out of every answer, also of the map and of t
 
 ## Limits
 
-- It reads files, GitHub, Jira, Confluence, Notion and Slack. It does not connect to Google Drive or Microsoft Teams; what they export as files can be indexed.
+- It reads files, git, GitHub, Jira, Confluence, Notion, Google Drive and Slack. It does not connect to Microsoft Teams or SharePoint; what they export as files can be indexed.
 - It reads code, and does not run it. Addresses that exist only in a configuration service or in a cluster are not seen.
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.
