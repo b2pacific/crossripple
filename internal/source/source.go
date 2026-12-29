@@ -3,6 +3,7 @@
 package source
 
 import (
+	"fmt"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,8 @@ type Symbol struct {
 	Start, End  int // lines, from 1, both included
 	From, To    int // bytes
 	Annotations []Annotation
+	// Of is the call of a router that gets this function as the handler, or -1.
+	Of int
 }
 
 // An Annotation is an annotation, a decorator or an attribute.
@@ -215,6 +218,10 @@ func (r *reader) walk(n *sitter.Node, symbol, inside int, decorators []*sitter.N
 	if sk, name := r.l.symbol(r, n); sk != "" && name != "" {
 		symbol = r.symbol(n, sk, name, symbol, decorators)
 		inside = -1
+	} else if of, name := r.handler(n); of >= 0 {
+		symbol = r.symbol(n, Function, name, symbol, nil)
+		r.file.Symbols[symbol].Of = of
+		inside = -1
 	} else if slices.Contains(r.l.assignments, kind) {
 		r.assign(n, symbol)
 	}
@@ -241,8 +248,82 @@ func (r *reader) walk(n *sitter.Node, symbol, inside int, decorators []*sitter.N
 	}
 }
 
+var (
+	noName  = []string{"arrow_function", "function_expression", "func_literal", "lambda_expression", "anonymous_method_expression"}
+	routing = regexp.MustCompile(`^(?i:(?:map)?(get|post|put|delete|patch|head|options|all|any))$|^(?:HandleFunc|Handle)$`)
+	routers = regexp.MustCompile(`(?i)(?:^|\.|_)(?:\w*(?:app|router|server|routes?|mux|engine|group)|fastify|api|srv|http|public|private|admin|v\d+|[reg])$|\.?route\([^()]*\)|\)$`)
+	routeOf = regexp.MustCompile(`route\(\s*["'` + "`" + `]([^"'` + "`" + `]*)`)
+)
+
+// handler gives a name to a function without one that answers an endpoint, as
+// in app.get("/orders", auth, wrap((req, res) => …)): the method and the path.
+// It returns the call of the router, or -1.
+func (r *reader) handler(n *sitter.Node) (of int, name string) {
+	if !slices.Contains(noName, n.Kind()) || r.l.name == "java" {
+		return -1, ""
+	}
+	for range 4 {
+		if n = r.receives(n); n == nil {
+			break
+		}
+		at, ok := r.calls[n.Id()]
+		if !ok {
+			break
+		}
+		c := r.file.Calls[at]
+		m := routing.FindStringSubmatch(c.Name)
+		// http.get("/x", callback) in Node.js is a client.
+		if m == nil || !routers.MatchString(c.Receiver) || c.Receiver == "http" && r.l.name != "go" {
+			continue // wrap(handler)
+		}
+		path := ""
+		if len(c.Args.List) > 0 && c.Args.List[0].Known {
+			path = c.Args.List[0].Text
+		} else if x := routeOf.FindStringSubmatch(c.Receiver); x != nil {
+			path = x[1]
+		}
+		name = short(path, 100)
+		if !strings.Contains(path, " ") { // "GET /orders" in Go
+			method := strings.ToUpper(m[1])
+			if method == "" || method == "ALL" {
+				method = "ANY"
+			}
+			name = strings.TrimSpace(method + " " + name)
+		}
+		// More routers in a file can have the same path.
+		same := 1
+		for _, s := range r.file.Symbols {
+			if s.Of >= 0 && (s.Name == name || strings.HasPrefix(s.Name, name+" #")) {
+				same++
+			}
+		}
+		if same > 1 {
+			name = fmt.Sprintf("%s #%d", name, same)
+		}
+		return at, name
+	}
+	return -1, ""
+}
+
+// receives is the call that has a node as its last argument, or nil.
+func (r *reader) receives(n *sitter.Node) *sitter.Node {
+	p := n.Parent()
+	if p != nil && p.Kind() == "argument" { // C#
+		n, p = p, p.Parent()
+	}
+	if p == nil || p.Kind() != "arguments" && p.Kind() != "argument_list" {
+		return nil
+	}
+	for s := n.NextNamedSibling(); s != nil; s = s.NextNamedSibling() {
+		if !strings.Contains(s.Kind(), "comment") {
+			return nil
+		}
+	}
+	return p.Parent()
+}
+
 func (r *reader) symbol(n *sitter.Node, kind, name string, parent int, decorators []*sitter.Node) int {
-	s := Symbol{Kind: kind, Name: name, Full: name, Parent: parent, Start: line(n), End: int(n.EndPosition().Row) + 1, From: offset(n.StartByte()), To: offset(n.EndByte())} // #nosec G115 -- files are small
+	s := Symbol{Kind: kind, Name: name, Full: name, Parent: parent, Of: -1, Start: line(n), End: int(n.EndPosition().Row) + 1, From: offset(n.StartByte()), To: offset(n.EndByte())} // #nosec G115 -- files are small
 	if owner := r.l.owner(r, n); owner != "" {
 		s.Full = owner + "." + name
 	} else if parent >= 0 {

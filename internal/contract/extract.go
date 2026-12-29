@@ -111,7 +111,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 				add(l, r, c.Line, c.Symbol)
 			}
 		}
-		for _, c := range f.Calls {
+		for at, c := range f.Calls {
 			if !matches(r.Call, c.Name) {
 				continue
 			}
@@ -136,6 +136,9 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			for _, l := range r.links(c.Args, c.Name, c.Receiver, before, mounted, resolver(f, c.Symbol, c.At())) {
 				if n := len(c.Args.List); r.Handler && n > 0 {
 					l.Symbol = handler(f, c.Args.List[n-1])
+					if i := slices.IndexFunc(f.Symbols, func(s source.Symbol) bool { return s.Of == at }); i >= 0 {
+						l.Symbol = f.Symbols[i].Full // a function without a name
+					}
 				}
 				add(l, r, c.Line, c.Symbol)
 			}

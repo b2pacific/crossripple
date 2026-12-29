@@ -66,7 +66,7 @@ It also lists new calls for which no endpoint was found, and places in other ser
 - `-repo NAME` is for a folder whose name is not the one in the index, such as a worktree.
 - `-exit-code` ends with 2 if there is a new call to nothing, or if something breaks that is at least 50% sure. For CI, use it with `-json`, the whole history (`fetch-depth: 0`), and a `DATABASE_URL` with an index of the other repositories, in which it must be allowed to write.
 
-A handler without a name, as in `app.get("/orders", (req, res) => …)`, is only seen when its path or method changes, and not when its code does. Changes to fields in requests and answers are not compared.
+Changes to fields in requests and answers are not compared.
 
 ### For coding agents
 

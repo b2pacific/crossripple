@@ -661,7 +661,7 @@ func (q Reader) callers(ctx context.Context, p Place) ([]caller, error) {
 		}
 		last := strings.ToLower(strings.Trim(receiver[strings.LastIndexByte(receiver, '.')+1:], "_()"))
 		self := receiver == "" || last == "this" || last == "self" || last == "s" && sameFile
-		if caller, _, ok := cutLast(c.Symbol); ok && owner != "" && sameFolder && (caller == owner || strings.HasSuffix(caller, "."+owner)) && len(last) <= 3 {
+		if caller, _, ok := cutLast(c.Symbol); ok && owner != "" && sameFolder && strings.Contains("."+caller+".", "."+owner+".") && len(last) <= 3 {
 			self, sameFile = true, true // a method in Go calls another one of its type
 		}
 		low := strings.ToLower(owner)
