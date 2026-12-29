@@ -499,15 +499,38 @@ func (q Reader) Impact(ctx context.Context, repo, what string) (*Impact, error) 
 			add(Step{Place: c.Place, From: i, Why: c.why, Sure: s.Sure * c.sure, Depth: s.Depth + 1})
 		}
 	}
-	start := map[string]bool{}
+	im.Services = im.others()
+	return im, nil
+}
+
+// others are the programs that do not have the change. If two repositories have
+// one with the same name, the name of the repository stands in front.
+func (im *Impact) others() []string {
+	type program struct{ repo, service string }
+	start := map[program]bool{}
+	repos := map[string][]string{}
 	for _, s := range im.Steps {
 		if s.Depth == 0 {
-			start[s.Service] = true
-		} else if !start[s.Service] && !slices.Contains(im.Services, s.Service) {
-			im.Services = append(im.Services, s.Service)
+			start[program{s.Repo, s.Service}] = true
+		}
+		if !slices.Contains(repos[s.Service], s.Repo) {
+			repos[s.Service] = append(repos[s.Service], s.Repo)
 		}
 	}
-	return im, nil
+	out := []string{}
+	for _, s := range im.Steps {
+		if start[program{s.Repo, s.Service}] {
+			continue
+		}
+		name := s.Service
+		if len(repos[name]) > 1 {
+			name = s.Repo + "/" + name
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // Write prints the steps as a tree for people.

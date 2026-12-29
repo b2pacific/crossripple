@@ -38,7 +38,7 @@ function showImpact(im) {
   im.steps.forEach((s, i) => (kids[s.from] ??= []).push(i));
   const add = (i, depth) => {
     const s = im.steps[i];
-    const row = el('div', { class: 'step' + (im.services.includes(s.service) ? ' other' : '') },
+    const row = el('div', { class: 'step' + (im.services.includes(s.service) || im.services.includes(s.repo + '/' + s.service) ? ' other' : '') },
       el('strong', {}, s.symbol || '(top of the file)'), el('span', { class: 'badge' }, s.service));
     if (s.sure < 0.995) row.append(el('span', { class: 'badge' }, Math.round(100 * s.sure) + '% sure'));
     row.append(el('div', {}, place(s)), el('div', { class: 'why' }, (s.via && s.from >= 0 ? `uses ${s.via}: ` : '') + s.why));
