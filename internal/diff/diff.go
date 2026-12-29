@@ -26,6 +26,8 @@ type Report struct {
 	Removed []Removed `json:"removed"`
 	// Lost are calls of the change for which no endpoint was found.
 	Lost []*query.Link `json:"lost"`
+	// Fields are the parts of requests, answers and messages that changed.
+	Fields []FieldChange `json:"fields"`
 	// Affected are places in other programs that depend on a changed function.
 	Affected []Affected `json:"affected"`
 	Cut      bool       `json:"cut,omitempty"` // more is affected
@@ -59,7 +61,9 @@ const sureEnough = 0.5
 
 // Broken says whether the change surely enough breaks something.
 func (r *Report) Broken() bool {
-	return len(r.Lost) > 0 || slices.ContainsFunc(r.Removed, func(x Removed) bool {
+	return len(r.Lost) > 0 || slices.ContainsFunc(r.Fields, func(x FieldChange) bool {
+		return slices.ContainsFunc(x.Users, func(u FieldUser) bool { return u.Sure >= sureEnough })
+	}) || slices.ContainsFunc(r.Removed, func(x Removed) bool {
 		return slices.ContainsFunc(x.Users, func(u User) bool { return u.Sure >= sureEnough })
 	})
 }
@@ -80,7 +84,7 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, repo, root, 
 	if err != nil {
 		return nil, err
 	}
-	r := &Report{Repo: repo, Base: commit, Removed: []Removed{}, Lost: []*query.Link{}, Affected: []Affected{}}
+	r := &Report{Repo: repo, Base: commit, Removed: []Removed{}, Lost: []*query.Link{}, Fields: []FieldChange{}, Affected: []Affected{}}
 	err = s.Try(ctx, func(s *store.Store) error {
 		q := query.Reader{Store: s}
 		if _, err := index.Files(ctx, s, rules, repo, old, files); err != nil {
@@ -90,7 +94,12 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, repo, root, 
 		if err != nil {
 			return err
 		}
-		if _, err := index.Run(ctx, s, rules, repo, root); err != nil {
+		was, err := readState(ctx, s, repo)
+		if err != nil {
+			return err
+		}
+		done, err := index.Run(ctx, s, rules, repo, root)
+		if err != nil || done.Changed+done.Removed == 0 {
 			return err
 		}
 		after, err := q.Graph(ctx)
@@ -98,6 +107,15 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, repo, root, 
 			return err
 		}
 		r.compare(before, after)
+		now, err := readState(ctx, s, repo)
+		if err != nil {
+			return err
+		}
+		was.load(old)
+		now.load(root)
+		if err := r.compareFields(ctx, s, before, was, now); err != nil {
+			return err
+		}
 
 		rows, err := s.Query(ctx, `SELECT f.path FROM file f JOIN repo r ON r.id = f.repo_id WHERE r.name = $1 AND NOT f.test ORDER BY f.path`, repo)
 		if err != nil {
@@ -298,6 +316,7 @@ func (r *Report) Write(out io.Writer) {
 			fmt.Fprintf(out, "    used by %s%s%s\n", place(u.Place), percent(u.Sure), now)
 		}
 	}
+	r.writeFields(title, func(f string, args ...any) { fmt.Fprintf(out, f, args...) })
 	if len(r.Lost) > 0 {
 		title("New calls for which no endpoint was found:")
 		for _, l := range r.Lost {
@@ -313,7 +332,7 @@ func (r *Report) Write(out io.Writer) {
 	if r.Cut {
 		fmt.Fprintln(out, "\nThere is more, but the list is cut here.")
 	}
-	if len(r.Removed)+len(r.Lost)+len(r.Affected) == 0 {
+	if len(r.Removed)+len(r.Fields)+len(r.Lost)+len(r.Affected) == 0 {
 		fmt.Fprintln(out, "\nNothing was found that this change can break in others.")
 	}
 }
