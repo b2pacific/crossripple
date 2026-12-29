@@ -53,7 +53,7 @@ type none struct{}
 func New(q query.Reader, version string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "crossripple", Version: version}, &mcp.ServerOptions{Instructions: about})
 
-	add(s, "impact", "What can break if an endpoint, a topic, a gRPC method or a function changes, in all repositories, and which documents speak of it. Use it before a change.", func(ctx context.Context, in impactIn, out *strings.Builder) error {
+	add(s, "impact", "What can break if an endpoint, a topic, a gRPC method or a function changes, in all repositories, which documents speak of it, and the last pull requests that touch the same files. Use it before a change.", func(ctx context.Context, in impactIn, out *strings.Builder) error {
 		im, err := q.Impact(ctx, in.Repo, in.What)
 		if err == nil {
 			im.Write(out)

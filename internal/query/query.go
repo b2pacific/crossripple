@@ -61,6 +61,7 @@ type Hit struct {
 	Score   float64 `json:"score"`
 	id      int64
 	test    bool
+	thread  bool
 }
 
 var stop = map[string]bool{}
@@ -111,13 +112,13 @@ func (q Reader) Search(ctx context.Context, text string, n int) (hits []Hit, sem
 	for id := range score {
 		ids = append(ids, id)
 	}
-	rows, err := q.Store.Query(ctx, `SELECT c.id, r.name, f.path, c.start_line, c.end_line, c.title, f.service, c.text, f.test, f.doc
+	rows, err := q.Store.Query(ctx, `SELECT c.id, r.name, f.path, c.start_line, c.end_line, c.title, f.service, c.text, f.test, f.doc, f.thread
 		FROM chunk c JOIN file f ON f.id = c.file_id JOIN repo r ON r.id = c.repo_id WHERE c.id = ANY($1) AND ($2::text[] IS NULL OR r.name = ANY($2))`, ids, q.Repos)
 	if err != nil {
 		return nil, false, err
 	}
 	hits, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (h Hit, err error) {
-		err = r.Scan(&h.id, &h.Repo, &h.Path, &h.Start, &h.End, &h.Title, &h.Service, &h.Text, &h.test, &h.Doc)
+		err = r.Scan(&h.id, &h.Repo, &h.Path, &h.Start, &h.End, &h.Title, &h.Service, &h.Text, &h.test, &h.Doc, &h.thread)
 		h.Score = score[h.id]
 		if h.test && !strings.Contains(strings.ToLower(text), "test") {
 			h.Score *= 0.6
@@ -130,7 +131,28 @@ func (q Reader) Search(ctx context.Context, text string, n int) (hits []Hit, sem
 		}
 		return hits[i].id < hits[j].id
 	})
+	hits = spread(hits)
 	return hits[:min(n, len(hits))], semantic, err
+}
+
+// mostOfThread is the number of comments of one discussion that come first.
+const mostOfThread = 2
+
+// spread puts the further comments of a discussion behind all other hits. Else a
+// long one fills the answer, and the first comments lead to it already.
+func spread(hits []Hit) []Hit {
+	type place struct{ repo, path string }
+	seen := map[place]int{}
+	first, rest := make([]Hit, 0, len(hits)), []Hit(nil)
+	for _, h := range hits {
+		p := place{h.Repo, h.Path}
+		if seen[p]++; h.thread && seen[p] > mostOfThread {
+			rest = append(rest, h)
+		} else {
+			first = append(first, h)
+		}
+	}
+	return append(first, rest...)
 }
 
 // byWords ranks by the words, where a rare one counts more than a common one.

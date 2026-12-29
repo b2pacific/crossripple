@@ -8,12 +8,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/b2pacific/crossripple/internal/index"
 )
 
 // texts writes each issue and pull request as Markdown. What programs write in
 // comments and pull requests is left out: test reports and lists of versions
 // would hide what people say.
-func (st *state) texts() map[string]string {
+func (st *state) texts() ([]index.Thread, map[string]string) {
 	type said struct {
 		comment
 		review bool
@@ -26,6 +28,7 @@ func (st *state) texts() map[string]string {
 		talk[c.number()] = append(talk[c.number()], said{c, true})
 	}
 	out := map[string]string{}
+	var threads []index.Thread
 	for _, n := range slices.Sorted(maps.Keys(st.Issues)) {
 		i := st.Issues[n]
 		if i.Pull != nil && i.User.bot() {
@@ -53,36 +56,29 @@ func (st *state) texts() map[string]string {
 		if i.Pull != nil {
 			folder = "pulls"
 		}
-		out[fmt.Sprintf("%s/%d.md", folder, n)] = b.String()
+		t := index.Thread{Path: fmt.Sprintf("%s/%d.md", folder, n)}
+		if i.changes() {
+			t.Pull = &index.Pull{Number: n, Title: strings.Join(strings.Fields(i.Title), " "), Status: i.now(), Files: st.Files[n]}
+		}
+		threads = append(threads, t)
+		out[t.Path] = b.String()
 	}
-	return out
+	return threads, out
 }
 
 func day(t time.Time) string { return t.UTC().Format(time.DateOnly) }
+
+// changes says whether it is a pull request that changed the code, or still can.
+func (i issue) changes() bool {
+	return i.Pull != nil && !i.User.bot() && (i.State == "open" || !i.Pull.Merged.IsZero())
+}
 
 func (i issue) status() string {
 	s := "Issue"
 	if i.Pull != nil {
 		s = "Pull request"
 	}
-	s += " by " + i.User.name() + ", " + day(i.Created) + ". "
-	switch {
-	case i.Pull != nil && !i.Pull.Merged.IsZero():
-		s += "Merged " + day(i.Pull.Merged) + "."
-	case i.State == "closed":
-		s += "Closed " + day(i.Closed)
-		switch {
-		case i.Pull != nil:
-			s += " without a merge"
-		case i.Reason != "":
-			s += " as " + strings.ReplaceAll(i.Reason, "_", " ")
-		}
-		s += "."
-	case i.Draft:
-		s += "Draft."
-	default:
-		s += "Open."
-	}
+	s += " by " + i.User.name() + ", " + day(i.Created) + ". " + i.now() + "."
 	var labels []string
 	for _, l := range i.Labels {
 		labels = append(labels, l.Name)
@@ -91,6 +87,25 @@ func (i issue) status() string {
 		s += " Labels: " + strings.Join(labels, ", ") + "."
 	}
 	return s
+}
+
+func (i issue) now() string {
+	switch {
+	case i.Pull != nil && !i.Pull.Merged.IsZero():
+		return "Merged " + day(i.Pull.Merged)
+	case i.State == "closed":
+		s := "Closed " + day(i.Closed)
+		switch {
+		case i.Pull != nil:
+			s += " without a merge"
+		case i.Reason != "":
+			s += " as " + strings.ReplaceAll(i.Reason, "_", " ")
+		}
+		return s
+	case i.Draft:
+		return "Draft"
+	}
+	return "Open"
 }
 
 var (

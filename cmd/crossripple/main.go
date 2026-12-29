@@ -257,11 +257,14 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 			if err != nil {
 				return nil, err
 			}
-			root, files, err := c.Sync(ctx, repo, full)
+			root, threads, err := c.Sync(ctx, repo, full)
 			if err != nil {
 				return nil, err
 			}
-			return index.Documents(ctx, s, rules, name, root, files)
+			if c.Token == "" {
+				fmt.Fprintln(log, "without a token, GitHub does not say which files a pull request changes")
+			}
+			return index.Threads(ctx, s, rules, name, root, repo, threads)
 		}
 	} else {
 		root, err := filepath.Abs(args[0])

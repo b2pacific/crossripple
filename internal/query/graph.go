@@ -424,7 +424,9 @@ type Impact struct {
 	Services []string `json:"services"`
 	// Documents speak of the change, so they can be wrong after it.
 	Documents []Document `json:"documents"`
-	Cut       bool       `json:"cut,omitempty"` // there is more
+	// Pulls changed the files of the change, or will. The newest come first.
+	Pulls []Pull `json:"pulls"`
+	Cut   bool   `json:"cut,omitempty"` // there is more
 }
 
 const most = 300
@@ -451,7 +453,7 @@ func (q Reader) ImpactOf(ctx context.Context, repo string, fs []Function) (*Impa
 	}
 	start, err := pgx.CollectRows(rows, scanSymbol)
 	if err != nil || len(start) == 0 {
-		return &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}}, err
+		return &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}, Pulls: []Pull{}}, err
 	}
 	return q.impact(ctx, repo, "", start)
 }
@@ -462,7 +464,7 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 	if err != nil {
 		return nil, err
 	}
-	im := &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}}
+	im := &Impact{Steps: []Step{}, Services: []string{}, Documents: []Document{}, Pulls: []Pull{}}
 	seen := map[string]bool{}
 	add := func(s Step) {
 		key := fmt.Sprint(s.Repo, s.Path, s.symbol)
@@ -532,7 +534,10 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 		}
 	}
 	im.Services = im.others()
-	im.Documents, err = q.documents(ctx, im, roots)
+	if im.Documents, err = q.documents(ctx, im, roots); err != nil {
+		return nil, err
+	}
+	im.Pulls, err = q.pulls(ctx, im)
 	return im, err
 }
 
@@ -604,6 +609,12 @@ func (im *Impact) Write(out io.Writer) {
 	}
 	for _, d := range im.Documents {
 		fmt.Fprintf(out, "  %s/%s:%d  %s (names %s)\n", d.Repo, d.Path, d.Line, d.Title, d.About)
+	}
+	if len(im.Pulls) > 0 {
+		fmt.Fprintln(out, "\nThe last pull requests that touch the same files:")
+	}
+	for _, p := range im.Pulls {
+		fmt.Fprintf(out, "  %s/%s  %s (%s, %s)\n", p.Repo, p.Path, p.Title, p.Status, strings.Join(p.Files, ", "))
 	}
 }
 

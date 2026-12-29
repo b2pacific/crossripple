@@ -3,10 +3,12 @@ package github
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,10 +22,17 @@ func TestSync(t *testing.T) {
 	comments := `{"id":7,"issue_url":"x/issues/1","body":"` + "```\\nopen" + `","user":{"login":"bob","type":"User"},"created_at":"2026-01-03T00:00:00Z"},{"id":8,"issue_url":"x/issues/1","body":"coverage","user":{"login":"ci","type":"Bot"},` + at + `},{"id":9,"issue_url":"x/issues/1","body":"We drop the queue.","user":{"login":"ann","type":"User"},"created_at":"2026-01-04T00:00:00Z"}`
 	answers := map[string]string{"issues": first, "issues2": merged + "," + update, "issues/comments": comments, "pulls/comments": `{"id":7,"pull_request_url":"x/pulls/2","path":"pay.go","body":"Why?","user":{"login":"bob","type":"User"},` + at + `}`}
 	var since string
+	var asked []string
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" {
 			t.Error("no token")
+		}
+		if r.URL.Path == "/graphql" {
+			b, _ := io.ReadAll(r.Body)
+			asked = append(asked, regexp.MustCompile(`number: (\d+)`).FindString(string(b)))
+			fmt.Fprint(w, `{"data":{"repository":{"p2":{"files":{"totalCount":1,"nodes":[{"path":"pay.go"}]}}}}}`)
+			return
 		}
 		list := strings.TrimPrefix(r.URL.Path, "/repos/a/b/")
 		if list == "issues" {
@@ -41,9 +50,16 @@ func TestSync(t *testing.T) {
 	c := &Client{URL: srv.URL, Token: "secret", Dir: t.TempDir()}
 	sync := func(full bool, want string) string {
 		t.Helper()
-		root, files, err := c.Sync(t.Context(), "a/b", full)
+		root, threads, err := c.Sync(t.Context(), "a/b", full)
 		if err != nil {
 			t.Fatal(err)
+		}
+		var files []string
+		for _, th := range threads {
+			files = append(files, th.Path)
+			if (th.Pull != nil) != (th.Path == "pulls/2.md") || th.Pull != nil && fmt.Sprint(*th.Pull) != "{2 Faster Merged 2026-01-05 [pay.go]}" {
+				t.Errorf("%+v", th)
+			}
 		}
 		if got := strings.Join(files, " "); got != want {
 			t.Errorf("files: %s", got)
@@ -74,6 +90,9 @@ func TestSync(t *testing.T) {
 	}
 	if got := read(root, "issues/1.md"); !strings.Contains(got, "Closed 2026-01-07 as not planned.") || !strings.Contains(got, "We drop the queue.") {
 		t.Error(got)
+	}
+	if len(asked) != 1 || asked[0] != "number: 2" { // once, and not for the one of the bot
+		t.Error(asked)
 	}
 	// What was deleted on GitHub goes away when everything is read.
 	sync(true, "issues/1.md")
@@ -145,5 +164,26 @@ func TestForget(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(other, "a", "b", "text")); err != nil {
 		t.Error("this folder is not ours")
+	}
+}
+
+func TestChanged(t *testing.T) {
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/graphql" {
+			t.Error(r.URL.Path)
+		}
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL + "/api/v3", Token: "x"}
+	answer = `{"data":{"repository":{"p1":{"files":{"totalCount":101,"nodes":[{"path":"a"}]}},"p2":null,"p3":{"files":{"totalCount":1,"nodes":[{"path":"b"}]}}}},"errors":[{"type":"NOT_FOUND","message":"no 2"}]}`
+	if got, err := c.changed(t.Context(), "a/b", []int{1, 2, 3}); err != nil || fmt.Sprint(got) != "map[1:[] 2:[] 3:[b]]" {
+		t.Error(got, err)
+	}
+	for _, answer = range []string{`{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"no"}]}`, `{"data":{"repository":{}},"errors":[{"type":"FORBIDDEN","message":"no"}]}`, `{}`} {
+		if got, err := c.changed(t.Context(), "a/b", []int{1}); err == nil {
+			t.Error(answer, got)
+		}
 	}
 }

@@ -3,11 +3,13 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/b2pacific/crossripple/internal/index"
 )
 
 const public = "https://api.github.com"
@@ -115,13 +119,17 @@ type state struct {
 	Issues   map[int]issue     `json:"issues"`
 	Comments map[int64]comment `json:"comments"` // in the discussion
 	Reviews  map[int64]comment `json:"reviews"`  // on lines of code
+	// Files are the ones that a pull request changes. If it is not here, nobody
+	// asked yet.
+	Files map[int][]string `json:"files"`
 }
 
 var name = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 
 // Sync gets what changed since the last time, or everything if full. It returns
-// the folder with the text files, and their names.
-func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string, files []string, err error) {
+// the folder with the text files, and what they are. Without a token, GitHub does
+// not tell which files a pull request changes.
+func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string, threads []index.Thread, err error) {
 	if !name.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") {
 		return "", nil, fmt.Errorf("%q is not OWNER/REPO", repo)
 	}
@@ -135,6 +143,10 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	}
 	if st.Issues == nil || st.Comments == nil || st.Reviews == nil {
 		st = state{Issues: map[int]issue{}, Comments: map[int64]comment{}, Reviews: map[int64]comment{}}
+	}
+
+	if st.Files == nil {
+		st.Files = map[int][]string{}
 	}
 
 	var issues []issue
@@ -153,6 +165,7 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	}
 	for _, i := range issues {
 		st.Issues[i.Number] = i
+		delete(st.Files, i.Number) // there can be new commits
 	}
 	for _, x := range comments {
 		st.Comments[x.ID] = x
@@ -163,8 +176,24 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	// The three lists did not begin at the same moment.
 	st.Since = now.Add(-time.Minute)
 
+	if c.Token != "" {
+		var ask []int
+		for n, i := range st.Issues {
+			if _, ok := st.Files[n]; !ok && i.changes() {
+				ask = append(ask, n)
+			}
+		}
+		slices.Sort(ask)
+		files, err := c.changed(ctx, repo, ask)
+		if err != nil {
+			return "", nil, err
+		}
+		maps.Copy(st.Files, files)
+	}
+
 	root = filepath.Join(dir, "text")
-	if files, err = write(root, st.texts()); err != nil {
+	threads, texts := st.texts()
+	if err := write(root, texts); err != nil {
 		return "", nil, err
 	}
 	b, err := json.Marshal(st)
@@ -174,7 +203,7 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	if err := os.WriteFile(saved+".new", b, 0o600); err != nil {
 		return "", nil, err
 	}
-	return root, files, os.Rename(saved+".new", saved)
+	return root, threads, os.Rename(saved+".new", saved)
 }
 
 // Forget deletes the files of a repository, if the folder is one that Sync made.
@@ -201,44 +230,41 @@ func Forget(root string) error {
 }
 
 // write makes the folder have these files and no others.
-func write(root string, texts map[string]string) ([]string, error) {
+func write(root string, texts map[string]string) error {
 	for _, d := range []string{"issues", "pulls"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	var files []string
 	for p, text := range texts {
-		files = append(files, p)
 		at := filepath.Join(root, filepath.FromSlash(p))
 		if b, err := os.ReadFile(at); err == nil && string(b) == text { // #nosec G304 -- our own file
 			continue
 		}
 		if err := os.WriteFile(at, []byte(text), 0o600); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	slices.Sort(files)
 	// Nothing outside of the folder can be deleted by way of a link in it.
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer dir.Close() //nolint:errcheck // nothing is open for writing
 	for _, d := range []string{"issues", "pulls"} {
 		es, err := os.ReadDir(filepath.Join(root, d))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, e := range es {
 			if p := d + "/" + e.Name(); texts[p] == "" {
 				if err := dir.Remove(p); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}
 	}
-	return files, nil
+	return nil
 }
 
 // all reads a list to its end. The oldest come first: what is new then comes at
@@ -254,7 +280,7 @@ func all[T any](ctx context.Context, c *Client, repo, list string, since time.Ti
 	next := c.URL + "/repos/" + repo + "/" + list + "?" + q.Encode()
 	for next != "" {
 		var part []T
-		h, err := c.get(ctx, next, &part)
+		h, err := c.get(ctx, http.MethodGet, next, nil, &part)
 		if err != nil {
 			return nil, now, fmt.Errorf("%s of %s: %w", list, repo, err)
 		}
@@ -283,9 +309,9 @@ func following(header string) string {
 
 const tries = 3
 
-func (c *Client) get(ctx context.Context, address string, into any) (http.Header, error) {
+func (c *Client) get(ctx context.Context, method, address string, body []byte, into any) (http.Header, error) {
 	for i := 1; ; i++ {
-		h, code, err := c.once(ctx, address, into)
+		h, code, err := c.once(ctx, method, address, body, into)
 		if err == nil || i == tries || ctx.Err() != nil || code != 0 && code < 500 {
 			return h, err
 		}
@@ -297,10 +323,10 @@ func (c *Client) get(ctx context.Context, address string, into any) (http.Header
 	}
 }
 
-func (c *Client) once(ctx context.Context, address string, into any) (http.Header, int, error) {
+func (c *Client) once(ctx context.Context, method, address string, body []byte, into any) (http.Header, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}

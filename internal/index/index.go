@@ -54,6 +54,8 @@ type file struct {
 	doc                 bool  // written for people
 	converted           bool  // the text is not what the file has
 	problem             error // of a document
+	thread              bool
+	pull                *Pull
 	code                *source.File
 	consts              []source.Const // that other files can use
 	links               []contract.Link
@@ -70,15 +72,34 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 // Files is like Run for a folder of which it is known what belongs to the
 // repository. If files is nil, git is asked.
 func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string) (*Result, error) {
-	return run(ctx, s, rules, name, root, files, false)
+	return run(ctx, s, rules, name, root, files, nil)
 }
 
-// Documents is like Files for a folder that has only documents, wherever it is.
-func Documents(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string) (*Result, error) {
-	return run(ctx, s, rules, name, root, append([]string{}, files...), true) // empty, but not nil
+// A Thread is a discussion, such as an issue, in a file of its own.
+type Thread struct {
+	Path string
+	Pull *Pull // or nil
 }
 
-func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string, documents bool) (*Result, error) {
+// A Pull is a pull request that changed files, or will.
+type Pull struct {
+	Number        int
+	Title, Status string
+	Files         []string // from the top of the repository
+}
+
+// Threads is like Files for the discussions about the repository remote, which
+// is OWNER/NAME.
+func Threads(ctx context.Context, s *store.Store, rules contract.Rules, name, root, remote string, threads []Thread) (*Result, error) {
+	return run(ctx, s, rules, name, root, nil, &about{[]string{strings.ToLower(remote)}, threads})
+}
+
+type about struct {
+	remotes []string
+	threads []Thread
+}
+
+func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string, talk *about) (*Result, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -86,18 +107,28 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return nil, err
 	}
+	remotes, prefix := []string{}, ""
+	pulls := map[string]*Pull{}
+	if talk != nil {
+		remotes, files = talk.remotes, []string{}
+		for _, t := range talk.threads {
+			files, pulls[t.Path] = append(files, t.Path), t.Pull
+		}
+	} else if files == nil {
+		remotes, prefix = origin(ctx, root)
+	}
 	paths, plain, err := list(ctx, root, files)
 	if err != nil {
 		return nil, err
 	}
-	plain = plain || documents
+	plain = plain || talk != nil
 	now := version + " " + fingerprint(rules)
 	res := &Result{}
 	err = pgx.BeginFunc(ctx, s, func(tx pgx.Tx) error {
 		var id int64
 		var before, constsBefore string
 		// The row is locked until the end, so two runs do not mix.
-		if err := tx.QueryRow(ctx, `INSERT INTO repo (name, root) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET root = $2 RETURNING id, version, consts`, name, root).Scan(&id, &before, &constsBefore); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO repo (name, root, remotes, prefix) VALUES ($1, $2, $3, $4) ON CONFLICT (name) DO UPDATE SET root = $2, remotes = $3, prefix = $4 RETURNING id, version, consts`, name, root, remotes, prefix).Scan(&id, &before, &constsBefore); err != nil {
 			return err
 		}
 		had := map[string]string{}
@@ -117,6 +148,10 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 				f.hash = sum(f.service + "\x00" + f.text)
 				if f.converted {
 					f.hash = sum("converted\x00" + f.hash)
+				}
+				f.thread = talk != nil
+				if f.pull = pulls[f.path]; f.pull != nil {
+					f.hash = sum(fmt.Sprintf("%s %d %q %q %q", f.hash, f.pull.Number, f.pull.Title, f.pull.Status, f.pull.Files))
 				}
 				return all || had[f.path] != f.hash
 			})
@@ -206,7 +241,7 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	}
 	// Keeps the plans of the database good after large changes.
 	if res.Changed > 100 {
-		_, err = s.Exec(ctx, `ANALYZE file, symbol, call, link, mention, chunk`)
+		_, err = s.Exec(ctx, `ANALYZE file, symbol, call, link, mention, pull, chunk`)
 	}
 	return res, err
 }
@@ -320,6 +355,28 @@ func list(ctx context.Context, root string, files []string) (all []string, plain
 	}
 	slices.Sort(all)
 	return slices.Compact(all), plain, nil
+}
+
+var remote = regexp.MustCompile(`[/:]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?$`)
+
+// origin says where a clone came from, as OWNER/NAME, and which folder of it
+// root is. There can be more than one, as a fork has its own.
+func origin(ctx context.Context, root string) (remotes []string, prefix string) {
+	git := func(args ...string) string {
+		out, err := exec.CommandContext(ctx, "git", append([]string{"-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-C", root}, args...)...).Output() // #nosec G204 -- the user names the folder
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	remotes = []string{}
+	for l := range strings.SplitSeq(git("config", "--local", "--get-regexp", `^remote\..*\.url$`), "\n") {
+		if m := remote.FindStringSubmatch(l); m != nil {
+			remotes = append(remotes, strings.ToLower(m[1]))
+		}
+	}
+	slices.Sort(remotes)
+	return slices.Compact(remotes), git("rev-parse", "--show-prefix")
 }
 
 func manifest(name string) bool {
@@ -494,7 +551,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 	if err != nil {
 		return err
 	}
-	var fileRows, constRows, symbolRows, callRows, linkRows, mentionRows, chunkRows [][]any
+	var fileRows, constRows, symbolRows, callRows, linkRows, mentionRows, pullRows, chunkRows [][]any
 	for i, f := range files {
 		id := fileID + int64(i)
 		lang := ""
@@ -523,7 +580,10 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		} else {
 			lang = strings.TrimPrefix(strings.ToLower(path.Ext(f.path)), ".")
 		}
-		fileRows = append(fileRows, []any{id, repo, f.path, f.hash, lang, f.service, isTest(f.path) && !f.converted, f.doc})
+		fileRows = append(fileRows, []any{id, repo, f.path, f.hash, lang, f.service, isTest(f.path) && !f.converted, f.doc, f.thread})
+		if p := f.pull; p != nil {
+			pullRows = append(pullRows, []any{id, repo, p.Number, p.Title, p.Status, append([]string{}, p.Files...)})
+		}
 		for _, l := range f.links {
 			var sym *int64
 			if v, ok := byName[l.Symbol]; ok {
@@ -556,12 +616,13 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		columns []string
 		rows    [][]any
 	}{
-		{"file", []string{"id", "repo_id", "path", "hash", "lang", "service", "test", "doc"}, fileRows},
+		{"file", []string{"id", "repo_id", "path", "hash", "lang", "service", "test", "doc", "thread"}, fileRows},
 		{"const", []string{"file_id", "owner", "name", "value"}, constRows},
 		{"symbol", []string{"id", "file_id", "repo_id", "kind", "name", "full_name", "signature", "start_line", "end_line"}, symbolRows},
 		{"call", []string{"file_id", "symbol_id", "name", "receiver", "line"}, callRows},
 		{"link", []string{"file_id", "repo_id", "symbol_id", "symbol", "kind", "role", "key", "method", "path", "host", "open", "target", "line", "rule"}, linkRows},
 		{"mention", []string{"file_id", "repo_id", "kind", "key", "method", "path", "line", "title"}, mentionRows},
+		{"pull", []string{"file_id", "repo_id", "number", "title", "status", "paths"}, pullRows},
 	} {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, t.columns, pgx.CopyFromRows(t.rows)); err != nil {
 			return fmt.Errorf("%s: %w", t.table, err)

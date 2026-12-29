@@ -115,7 +115,9 @@ Each issue and pull request becomes a text with its state, its description and i
 - crossripple takes the token from `GITHUB_TOKEN`, or from `gh` if you are logged in there. It only needs to read issues and pull requests, and nothing is written to GitHub. For GitHub Enterprise, set `GITHUB_API_URL`.
 - The texts are kept in the cache folder of your account on this computer (`~/.cache/crossripple`, or `~/Library/Caches/crossripple` on a Mac), and `remove` deletes them.
 - What was deleted on GitHub stays until you run `index -full github:acme/orders`.
-- Comments and pull requests of bots are left out. The text above a review, the changed files and discussions are not read yet.
+- `impact` also shows the last five pull requests that touch the files of what you change, open ones too. For this, index the clone as well: both belong together if a remote of the clone is `acme/orders`. It goes by files, not by functions, and by the names that they have now. Pull requests with more than 100 files, and those closed without a merge, do not count. This needs a token.
+- A search shows at most two comments of one issue before it goes on to others.
+- Comments and pull requests of bots are left out. The text above a review and discussions are not read yet.
 
 ### For coding agents
 
