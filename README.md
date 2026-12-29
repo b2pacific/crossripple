@@ -114,11 +114,31 @@ Each issue and pull request becomes a text with its state, its description and i
 
 - crossripple takes the token from `GITHUB_TOKEN`, or from `gh` if you are logged in there. It only needs to read issues and pull requests, and nothing is written to GitHub. For GitHub Enterprise, set `GITHUB_API_URL`.
 - The texts are kept in the cache folder of your account on this computer (`~/.cache/crossripple`, or `~/Library/Caches/crossripple` on a Mac), and `remove` deletes them.
-- In Docker, they are in `/data`. Give the containers that index and the one that serves the same volume there, such as `-v crossripple:/data`, and `GITHUB_TOKEN`, as there is no `gh`.
+- In Docker, they are in `/data`. Give the containers that index and the one that serves the same volume there, such as `-v crossripple:/data`, and `GITHUB_TOKEN`, as there is no `gh`. The same goes for the sources below and their tokens.
 - What was deleted on GitHub stays until you run `index -full github:acme/orders`.
 - `impact` also shows the last five pull requests that touch the files of what you change, open ones too. For this, index the clone as well: both belong together if a remote of the clone is `acme/orders`. It goes by files, not by functions, and by the names that they have now. Pull requests with more than 100 files, and those closed without a merge, do not count. This needs a token.
 - A search shows at most two comments of one issue before it goes on to others.
 - Comments and pull requests of bots are left out. The text above a review and discussions are not read yet.
+
+### Jira, Confluence and Notion
+
+```sh
+export ATLASSIAN_URL=https://acme.atlassian.net ATLASSIAN_EMAIL=bot@acme.com ATLASSIAN_TOKEN=...
+./bin/crossripple index jira:PAY              # a project
+./bin/crossripple index confluence:ENG        # a space, with its blog
+
+export NOTION_TOKEN=...
+./bin/crossripple index notion:handbook       # the pages shared with this token; the name is yours
+```
+
+They work like GitHub: the first run reads everything, later ones what is new, and a page or an issue that is gone also leaves the index. In the index they are `jira/PAY`, `confluence/ENG` and `notion/handbook`. If a page names an endpoint, `impact` shows it.
+
+**Everybody who may ask about such a name sees all of it.** crossripple does not know who may open which page. So take an account that sees only what all of them may see. Issues with a security level, and comments for one role or group, are left out. Pages with restrictions in Confluence are not, if the account can open them.
+
+- For Atlassian, make an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) without scopes. Only the cloud works, and not Jira or Confluence on a server of your own. Without a token, public sites can be read.
+- For Notion, make a [connection](https://app.notion.com/developers/connections) that may read content and comments, and share the top pages with it. Pages below them are then shared too. Notion allows about three requests in a second, and each page needs two, so a thousand pages take around ten minutes the first time. If that stops, the next run goes on from there.
+- Jira comments made by apps are left out. Attachments, whiteboards and archived pages are not read. In Notion, open comments on a page are read when the page itself changed, and those on a single paragraph are not.
+- `index -full` reads everything again, for changes that a service does not report.
 
 ### For coding agents
 
@@ -157,6 +177,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
 | GitHub | issues and pull requests, with their comments |
+| Jira, Confluence, Notion | issues, pages and blog posts, with their comments |
 
 ## How it works
 
@@ -187,7 +208,7 @@ What a token does not open is left out of every answer, also of the map and of t
 
 ## Limits
 
-- It reads files and GitHub. It does not connect to Slack, Notion, Google Drive or Jira; what they export as files can be indexed.
+- It reads files, GitHub, Jira, Confluence and Notion. It does not connect to Slack or Google Drive; what they export as files can be indexed.
 - It reads code, and does not run it. Addresses that exist only in a configuration service or in a cluster are not seen.
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.

@@ -136,37 +136,6 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-func TestForget(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	dir, err := folder()
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := t.TempDir()
-	mine := filepath.Join(dir, "a", "b", "text")
-	for _, d := range []string{mine, filepath.Join(other, "a", "b", "text")} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if mine, err = filepath.EvalSymlinks(mine); err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []string{filepath.Join(other, "a", "b", "text"), filepath.Dir(mine), "", mine} {
-		if err := Forget(d); err != nil {
-			t.Error(err)
-		}
-		_, err := os.Stat(filepath.Dir(mine))
-		if (err == nil) != (d != mine) {
-			t.Errorf("%s: %v", d, err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(other, "a", "b", "text")); err != nil {
-		t.Error("this folder is not ours")
-	}
-}
-
 func TestChanged(t *testing.T) {
 	answer := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

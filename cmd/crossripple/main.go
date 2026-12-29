@@ -22,12 +22,15 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/b2pacific/crossripple/internal/atlassian"
 	"github.com/b2pacific/crossripple/internal/contract"
 	"github.com/b2pacific/crossripple/internal/diff"
 	"github.com/b2pacific/crossripple/internal/embed"
 	"github.com/b2pacific/crossripple/internal/github"
 	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/notion"
 	"github.com/b2pacific/crossripple/internal/query"
+	"github.com/b2pacific/crossripple/internal/remote"
 	"github.com/b2pacific/crossripple/internal/server"
 	"github.com/b2pacific/crossripple/internal/store"
 	"github.com/b2pacific/crossripple/internal/tools"
@@ -41,6 +44,11 @@ and what the documents say about it.
   crossripple index github:OWNER/REPO [NAME]
                                read the issues and pull requests on GitHub, or
                                what is new in them. With -full, all of them again
+  crossripple index jira:PROJECT [NAME]
+  crossripple index confluence:SPACE [NAME]
+  crossripple index notion:NAME   the same for issues in Jira, for pages in Confluence,
+                               and for the pages in Notion that are shared with
+                               the token. NAME is yours to choose
   crossripple repos               list the repositories
   crossripple remove NAME         forget a repository or a folder
 
@@ -62,8 +70,8 @@ Flags stand before the arguments: -repo NAME for one repository, -json for
 programs, -n for the number of results.
 
 Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, EMBED_PAUSE,
-GITHUB_TOKEN, GITHUB_API_URL,
-RULES_DIR, ADDR, TOKENS_FILE
+GITHUB_TOKEN, GITHUB_API_URL, ATLASSIAN_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN,
+NOTION_TOKEN, RULES_DIR, ADDR, TOKENS_FILE
 `
 
 func main() {
@@ -97,7 +105,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	asJSON := fs.Bool("json", false, "print JSON")
 	only := fs.String("only", "", "for search: `code or docs`")
 	exitCode := fs.Bool("exit-code", false, "for diff: end with 2 if something breaks")
-	full := fs.Bool("full", false, "for index github: get everything again, so that deleted comments go away")
+	full := fs.Bool("full", false, "for index of github, jira, confluence and notion: get everything again")
 	n := fs.Int("n", 8, "number of results")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -188,7 +196,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 			return err
 		}
 		for _, r := range all {
-			if err := github.Forget(r.Root); err != nil {
+			if err := remote.Forget(r.Root); err != nil {
 				return err
 			}
 		}
@@ -243,6 +251,42 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	})
 }
 
+// sources get what is not on this computer, and write it into a folder.
+var sources = map[string]func(ctx context.Context, what string, full bool, log io.Writer) (root string, threads []index.Thread, err error){
+	"github": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
+		c, err := github.New(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		root, threads, err := c.Sync(ctx, what, full)
+		if err == nil && c.Token == "" {
+			fmt.Fprintln(log, "without a token, GitHub does not say which files a pull request changes")
+		}
+		return root, threads, err
+	},
+	"jira": func(ctx context.Context, what string, full bool, _ io.Writer) (string, []index.Thread, error) {
+		c, err := atlassian.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return c.Jira(ctx, what, full)
+	},
+	"confluence": func(ctx context.Context, what string, full bool, _ io.Writer) (string, []index.Thread, error) {
+		c, err := atlassian.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return c.Confluence(ctx, what, full)
+	},
+	"notion": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
+		c, err := notion.New(log)
+		if err != nil {
+			return "", nil, err
+		}
+		return c.Sync(ctx, what, full)
+	},
+}
+
 func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []string, full bool, out, log io.Writer) error {
 	rules, err := contract.Load(os.Getenv("RULES_DIR"))
 	if err != nil {
@@ -250,21 +294,23 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 	}
 	var name string
 	var read func() (*index.Result, error)
-	if repo, ok := strings.CutPrefix(args[0], "github:"); ok {
-		name = repo
+	if kind, what, ok := strings.Cut(args[0], ":"); ok && sources[kind] != nil {
+		if kind == "jira" {
+			what = strings.ToUpper(what)
+		}
+		if name = what; kind != "github" { // which has an owner before the name
+			name = kind + "/" + what
+		}
 		read = func() (*index.Result, error) {
-			c, err := github.New(ctx)
+			root, threads, err := sources[kind](ctx, what, full, log)
 			if err != nil {
 				return nil, err
 			}
-			root, threads, err := c.Sync(ctx, repo, full)
-			if err != nil {
-				return nil, err
+			about := ""
+			if kind == "github" {
+				about = what
 			}
-			if c.Token == "" {
-				fmt.Fprintln(log, "without a token, GitHub does not say which files a pull request changes")
-			}
-			return index.Threads(ctx, s, rules, name, root, repo, threads)
+			return index.Threads(ctx, s, rules, name, root, about, threads)
 		}
 	} else {
 		root, err := filepath.Abs(args[0])

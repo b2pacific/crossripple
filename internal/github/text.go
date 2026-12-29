@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/remote"
 )
 
 // texts writes each issue and pull request as Markdown. What programs write in
@@ -35,7 +35,7 @@ func (st *state) texts() ([]index.Thread, map[string]string) {
 			continue
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "# %s (#%d)\n\n%s\n%s\n", strings.Join(strings.Fields(i.Title), " "), n, i.URL, i.status())
+		fmt.Fprintf(&b, "# %s (#%d)\n\n%s\n%s\n", remote.Line(i.Title), n, i.URL, i.status())
 		if text := clean(i.Body); text != "" {
 			b.WriteString("\n" + text + "\n")
 		}
@@ -50,7 +50,7 @@ func (st *state) texts() ([]index.Thread, map[string]string) {
 			if c.review {
 				on = " on " + c.Path
 			}
-			fmt.Fprintf(&b, "\n## %s%s, %s\n\n%s\n", c.User.name(), on, day(c.Created), text)
+			fmt.Fprintf(&b, "\n## %s%s, %s\n\n%s\n", c.User.name(), on, remote.Day(c.Created), text)
 		}
 		folder := "issues"
 		if i.Pull != nil {
@@ -58,15 +58,13 @@ func (st *state) texts() ([]index.Thread, map[string]string) {
 		}
 		t := index.Thread{Path: fmt.Sprintf("%s/%d.md", folder, n)}
 		if i.changes() {
-			t.Pull = &index.Pull{Number: n, Title: strings.Join(strings.Fields(i.Title), " "), Status: i.now(), Files: st.Files[n]}
+			t.Pull = &index.Pull{Number: n, Title: remote.Line(i.Title), Status: i.now(), Files: st.Files[n]}
 		}
 		threads = append(threads, t)
 		out[t.Path] = b.String()
 	}
 	return threads, out
 }
-
-func day(t time.Time) string { return t.UTC().Format(time.DateOnly) }
 
 // changes says whether it is a pull request that changed the code, or still can.
 func (i issue) changes() bool {
@@ -78,7 +76,7 @@ func (i issue) status() string {
 	if i.Pull != nil {
 		s = "Pull request"
 	}
-	s += " by " + i.User.name() + ", " + day(i.Created) + ". " + i.now() + "."
+	s += " by " + i.User.name() + ", " + remote.Day(i.Created) + ". " + i.now() + "."
 	var labels []string
 	for _, l := range i.Labels {
 		labels = append(labels, l.Name)
@@ -92,9 +90,9 @@ func (i issue) status() string {
 func (i issue) now() string {
 	switch {
 	case i.Pull != nil && !i.Pull.Merged.IsZero():
-		return "Merged " + day(i.Pull.Merged)
+		return "Merged " + remote.Day(i.Pull.Merged)
 	case i.State == "closed":
-		s := "Closed " + day(i.Closed)
+		s := "Closed " + remote.Day(i.Closed)
 		switch {
 		case i.Pull != nil:
 			s += " without a merge"
@@ -108,29 +106,8 @@ func (i issue) now() string {
 	return "Open"
 }
 
-var (
-	hidden  = regexp.MustCompile(`(?s)<!--.*?-->`) // the hints of a template
-	heading = regexp.MustCompile(`^#{1,6}(\s)`)
-)
+var hidden = regexp.MustCompile(`(?s)<!--.*?-->`) // the hints of a template
 
-// clean makes a text a part of another one: its headings go below ours.
 func clean(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.TrimSpace(hidden.ReplaceAllString(s, ""))
-	lines := strings.Split(s, "\n")
-	fence := false
-	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
-			fence = !fence
-		}
-		if fence || !heading.MatchString(l) {
-			continue
-		}
-		n := len(l) - len(strings.TrimLeft(l, "#"))
-		lines[i] = strings.Repeat("#", min(n+2, 6)) + l[n:]
-	}
-	if fence {
-		lines = append(lines, "```") // else the rest of the file is code
-	}
-	return strings.Join(lines, "\n")
+	return remote.Below(hidden.ReplaceAllString(strings.ReplaceAll(s, "\r\n", "\n"), ""))
 }
