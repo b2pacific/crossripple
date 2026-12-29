@@ -325,11 +325,7 @@ func (g *Graph) join() {
 			}
 		}
 		if len(found) == 0 && u.Rule != contract.Address {
-			if vague(u.Host) {
-				g.Outside = append(g.Outside, u)
-			} else {
-				g.Lost = append(g.Lost, u)
-			}
+			g.Lost = append(g.Lost, u) // also with a public address, as it can be our own
 		}
 		for _, m := range found {
 			g.Matches = append(g.Matches, m)

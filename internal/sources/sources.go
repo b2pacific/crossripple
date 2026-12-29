@@ -171,7 +171,8 @@ func (s Source) read(ctx context.Context, to *store.Store, rules contract.Rules,
 }
 
 // free says whether the name of a folder can be used. Another folder with the
-// same name must not replace the first one, unless a person wants that.
+// same name must not replace the first one, unless a person wants that. If the
+// first one is not there any more, it was moved.
 func (s Source) free(ctx context.Context, in *store.Store, root string) error {
 	if s.chosen {
 		return nil
@@ -183,6 +184,9 @@ func (s Source) free(ctx context.Context, in *store.Store, root string) error {
 	have, err := in.Repos(ctx, []string{s.Name})
 	if err != nil || len(have) == 0 || have[0].Root == root {
 		return err
+	}
+	if _, err := os.Stat(have[0].Root); errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
 	return fmt.Errorf("the name %q is taken by %s; give this one another name, or the same one to replace it", s.Name, have[0].Root)
 }

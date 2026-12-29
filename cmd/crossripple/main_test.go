@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -39,6 +40,13 @@ func TestCommands(t *testing.T) {
 		t.Errorf("a second api: %v", err)
 	}
 	if out, err := do("index", users, "users"); err != nil {
+		t.Error(out, err)
+	}
+	// One that was moved is still the same.
+	if err := os.Rename(filepath.Join(root, "orders"), filepath.Join(root, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := do("index", filepath.Join(root, "moved", "api")); err != nil {
 		t.Error(out, err)
 	}
 	if out, _ := do("repos"); strings.Count(out, "\n") != 3 || !strings.Contains(out, "users") {

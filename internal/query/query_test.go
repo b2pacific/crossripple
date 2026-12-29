@@ -265,7 +265,8 @@ func TestPublicAddress(t *testing.T) {
 	if len(got) != 2 || got["public"] != 0.6 || got["ours"] != 1 {
 		t.Errorf("%v", got)
 	}
-	if len(g.Lost) != 0 || len(g.Outside) != 1 || g.Outside[0].Symbol != "other" {
+	// It can be our own address with a wrong path, so it is not left out.
+	if len(g.Outside) != 0 || len(g.Lost) != 1 || g.Lost[0].Symbol != "other" {
 		t.Errorf("lost %+v, outside %+v", g.Lost, g.Outside)
 	}
 }
@@ -334,6 +335,13 @@ func TestNoProvider(t *testing.T) {
 		if got := steps(im); got != want || !strings.Contains(im.Steps[0].Why, "no provider was found") {
 			t.Errorf("%s: %s, want %s", what, got, want)
 		}
+	}
+	// The topic changes, and not the function that reads it.
+	wiki := t.TempDir()
+	storetest.Write(t, wiki, map[string]string{"topic.md": "# Events\n\nWe send order-paid.\n", "reader.md": "# Mail\n\nstartListen and `listen` are ours.\n"})
+	storetest.Index(t, q.Store, "wiki", wiki)
+	if ds := impact(t, q, "order-paid").Documents; len(ds) != 1 || ds[0].Path != "topic.md" {
+		t.Errorf("%+v", ds)
 	}
 	if _, err := q.Impact(t.Context(), "mail", "order-paid"); !errors.Is(err, store.ErrNotFound) {
 		t.Error("mail does not write to this topic", err)
