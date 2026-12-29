@@ -83,7 +83,7 @@ type Thread struct {
 	Page bool  // a document of its own, and not one text for each comment
 	Pull *Pull // or nil
 	// Key is the name by which others speak of it: PAY-12, acme/orders#12,
-	// confluence:123 or notion:ID.
+	// confluence:123, notion:ID or slack:CHANNEL:TIME.
 	Key, Title, Status string
 	// Hidden has further names of others, such as the addresses behind links.
 	Hidden string
