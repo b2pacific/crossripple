@@ -56,6 +56,12 @@ type file struct {
 // Run brings the index of one repository up to date. Only files that changed
 // are read again. Others see either the old state or the new one.
 func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root string) (*Result, error) {
+	return Files(ctx, s, rules, name, root, nil)
+}
+
+// Files is like Run for a folder of which it is known what belongs to the
+// repository. If files is nil, git is asked.
+func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string) (*Result, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -63,13 +69,13 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return nil, err
 	}
-	paths, err := list(ctx, root)
+	paths, err := list(ctx, root, files)
 	if err != nil {
 		return nil, err
 	}
 	now := version + " " + fingerprint(rules)
 	res := &Result{}
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s, func(tx pgx.Tx) error {
 		var id int64
 		var before, constsBefore string
 		// The row is locked until the end, so two runs do not mix.
@@ -205,7 +211,7 @@ var (
 // list finds the files to read. Git knows best which ones belong to a
 // repository, so it is asked if it can answer. It must not run anything that the
 // configuration of the repository names.
-func list(ctx context.Context, root string) ([]string, error) {
+func list(ctx context.Context, root string, files []string) ([]string, error) {
 	var own *ignore.GitIgnore
 	if b, err := os.ReadFile(filepath.Join(root, ".ragignore")); err == nil { // #nosec G304 -- the user names the folder
 		own = ignore.CompileIgnoreLines(strings.Split(string(b), "\n")...)
@@ -236,6 +242,15 @@ func list(ctx context.Context, root string) ([]string, error) {
 			!strings.Contains(base, "_pb2") && !strings.Contains(base, ".pb.") && !strings.HasPrefix(base, ".env") && (own == nil || !own.MatchesPath(p))
 	}
 	var all []string
+	if files != nil {
+		for _, p := range files {
+			if keep(p) {
+				all = append(all, p)
+			}
+		}
+		slices.Sort(all)
+		return slices.Compact(all), nil
+	}
 	out, err := exec.CommandContext(ctx, "git", "-c", "safe.directory="+root, "-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() // #nosec G204 -- the user names the folder
 	if err == nil {
 		for p := range strings.SplitSeq(string(out), "\x00") {
@@ -491,6 +506,9 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO chunk (file_id, repo_id, symbol_id, title, start_line, end_line, text, hash, embed, words)
 		SELECT file_id, repo_id, symbol_id, title, start_line, end_line, text, hash, embed, setweight(to_tsvector('english', names), 'A') || setweight(to_tsvector('english', words), 'C') FROM new_chunk`)
+	if err == nil {
+		_, err = tx.Exec(ctx, `DROP TABLE new_chunk`) // another run can be in the same transaction
+	}
 	return err
 }
 

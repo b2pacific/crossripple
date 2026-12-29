@@ -47,6 +47,27 @@ make db build
 
 Run `index` again after changes. It reads only the files that changed.
 
+### Before you merge
+
+`diff` compares a folder with the commit at which its branch began, and says what the change does to the other repositories in the index:
+
+```console
+$ crossripple diff ~/code/catalogue
+catalogue, compared with fe48c63864ee
+
+Breaks, as it was removed or has another name:
+  GET /product/{}  was catalogue/server.js:82
+    used by getProduct  cart/server.js:362
+```
+
+It also lists new calls for which no endpoint was found, and places in other services that depend on a function that changed. Changes that are not committed count too. The index stays as it is.
+
+- `crossripple diff PATH BASE` compares with another branch or commit.
+- `-repo NAME` is for a folder whose name is not the one in the index, such as a worktree.
+- `-exit-code` ends with 2 if there is a new call to nothing, or if something breaks that is at least 50% sure. For CI, use it with `-json`, the whole history (`fetch-depth: 0`), and a `DATABASE_URL` with an index of the other repositories, in which it must be allowed to write.
+
+A handler without a name, as in `app.get("/orders", (req, res) => …)`, is only seen when its path or method changes, and not when its code does. Changes to fields in requests and answers are not compared.
+
 ### For coding agents
 
 ```sh

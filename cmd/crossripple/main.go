@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/b2pacific/crossripple/internal/contract"
+	"github.com/b2pacific/crossripple/internal/diff"
 	"github.com/b2pacific/crossripple/internal/embed"
 	"github.com/b2pacific/crossripple/internal/index"
 	"github.com/b2pacific/crossripple/internal/query"
@@ -42,6 +43,10 @@ const usage = `crossripple shows how the code of many repositories hangs togethe
   crossripple map                 which service depends on which
   crossripple lost                calls for which no endpoint was found
 
+  crossripple diff PATH [BASE]    what a change in the folder PATH can break in others.
+                               BASE is a branch or commit, else the main branch.
+                               With -exit-code it ends with 2 if something breaks
+
   crossripple serve               a web page, a JSON API and MCP on ADDR
   crossripple mcp                 MCP on standard input and output, for one agent
 
@@ -56,6 +61,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+		if errors.Is(err, errBroken) {
+			stop()
+			os.Exit(2)
+		}
 		fmt.Fprintln(os.Stderr, "crossripple:", err)
 		os.Exit(1)
 	}
@@ -77,6 +86,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	fs.SetOutput(log)
 	repo := fs.String("repo", "", "only this `repository`")
 	asJSON := fs.Bool("json", false, "print JSON")
+	exitCode := fs.Bool("exit-code", false, "for diff: end with 2 if something breaks")
 	n := fs.Int("n", 8, "number of results")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -91,7 +101,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		}
 		return nil
 	}
-	commands := []string{"index", "repos", "remove", "search", "impact", "map", "lost", "serve", "mcp"}
+	commands := []string{"index", "repos", "remove", "search", "impact", "map", "lost", "diff", "serve", "mcp"}
 	if !slices.Contains(commands, args[0]) {
 		return fmt.Errorf("there is no command %q; see crossripple help", args[0])
 	}
@@ -130,6 +140,21 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 			return err
 		}
 		return doIndex(ctx, s, client, rest, out, log)
+	case "diff":
+		if err := need(1, "a folder"); err != nil {
+			return err
+		}
+		r, err := doDiff(ctx, s, *repo, rest, log)
+		if err != nil {
+			return err
+		}
+		if err := show(r, func() { r.Write(out) }); err != nil {
+			return err
+		}
+		if *exitCode && r.Broken() {
+			return errBroken
+		}
+		return nil
 	case "repos":
 		rs, err := s.Repos(ctx, q.Repos)
 		if err != nil {
@@ -227,6 +252,43 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 		fmt.Fprintf(log, "embedding stopped: %v\nSearch uses words only for the rest. Run index again to go on.\n", err)
 	}
 	return nil
+}
+
+// errBroken says that a change breaks something. The report is printed already.
+var errBroken = errors.New("the change breaks others")
+
+func doDiff(ctx context.Context, s *store.Store, repo string, args []string, log io.Writer) (*diff.Report, error) {
+	rules, err := contract.Load(os.Getenv("RULES_DIR"))
+	if err != nil {
+		return nil, fmt.Errorf("rules: %w", err)
+	}
+	root, err := filepath.Abs(args[0])
+	if err != nil {
+		return nil, err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return nil, err
+	}
+	all, err := s.Repos(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	if repo == "" {
+		repo = filepath.Base(root)
+		for _, r := range all {
+			if r.Root == root {
+				repo = r.Name
+			}
+		}
+	}
+	if !slices.ContainsFunc(all, func(r store.Repo) bool { return r.Name == repo }) {
+		fmt.Fprintf(log, "%q is not in the index. If it is there under another name, say so with -repo NAME\n", repo)
+	}
+	base := ""
+	if len(args) > 1 {
+		base = args[1]
+	}
+	return diff.Run(ctx, s, rules, repo, root, base)
 }
 
 type nopWriter struct{ io.Writer }
