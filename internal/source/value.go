@@ -30,6 +30,9 @@ func (r *reader) value(n *sitter.Node) Value {
 	defer func() { r.depth-- }()
 
 	kind := n.Kind()
+	if o := n.ChildByFieldName("operand"); kind == "unary_expression" && o != nil && strings.HasPrefix(r.str(n), "&") && o.Kind() == "identifier" {
+		return r.value(o) // &topic
+	}
 	switch kind {
 	case "string_literal", "string", "template_string", "interpolated_string_expression", "interpreted_string_literal", "raw_string_literal", "verbatim_string_literal":
 		return r.literal(n)

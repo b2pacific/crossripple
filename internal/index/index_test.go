@@ -2,6 +2,7 @@ package index_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,6 +89,59 @@ func TestConstants(t *testing.T) {
 	storetest.Index(t, s, "one", root)
 	if key() != "order-paid" {
 		t.Error(key())
+	}
+	if res := storetest.Index(t, s, "one", root); res.Changed != 0 {
+		t.Errorf("%+v", res)
+	}
+}
+
+// Folders such as out are left out only where a build puts something in them.
+func TestOutputs(t *testing.T) {
+	for _, git := range []bool{false, true} {
+		s := storetest.Open(t)
+		root := t.TempDir()
+		storetest.Write(t, root, map[string]string{
+			"src/shop/adapter/out/A.java": "class A {}",
+			"internal/build/b.go":         "package build",
+			"out/no.js":                   "x()",
+			"api/package.json":            "{}",
+			"api/build/no.js":             "x()",
+			"net/App.csproj":              "<Project/>",
+			"net/bin/Debug/no.json":       "{}",
+			"src/obj/no.cs":               "class No {}",
+		})
+		if git {
+			if out, err := exec.CommandContext(t.Context(), "git", "init", root).CombinedOutput(); err != nil {
+				t.Skip(string(out), err)
+			}
+		}
+		storetest.Index(t, s, "one", root)
+		var got string
+		if err := s.QueryRow(t.Context(), `SELECT string_agg(path, ' ' ORDER BY path COLLATE "C") FROM file`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != "api/package.json internal/build/b.go net/App.csproj src/shop/adapter/out/A.java" {
+			t.Errorf("git %v: %s", git, got)
+		}
+	}
+}
+
+// Where a router is mounted changes the endpoints of a file that is the same.
+func TestMountChanges(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	app := "const express = require('express');\nconst app = express();\napp.use('/%s', require('./orders'));\n"
+	storetest.Write(t, root, map[string]string{
+		"app.js":    strings.Replace(app, "%s", "old", 1),
+		"orders.js": "const router = require('express').Router();\nrouter.get('/:id', show);\nmodule.exports = router;\n",
+	})
+	for _, path := range []string{"old", "new"} {
+		storetest.Write(t, root, map[string]string{"app.js": strings.Replace(app, "%s", path, 1)})
+		storetest.Index(t, s, "one", root)
+		var key string
+		if err := s.QueryRow(t.Context(), `SELECT string_agg(key, ' ') FROM link`).Scan(&key); err != nil || key != "GET /"+path+"/{}" {
+			t.Errorf("%s: %s %v", path, key, err)
+		}
 	}
 	if res := storetest.Index(t, s, "one", root); res.Changed != 0 {
 		t.Errorf("%+v", res)

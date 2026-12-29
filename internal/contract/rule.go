@@ -37,6 +37,8 @@ type Rule struct {
 	// One of these says what to look for. The names can have a * in them.
 	Annotation []string `yaml:"annotation"`
 	Call       []string `yaml:"call"`
+	// Literal are types of Go whose values say something, such as kafka.Message.
+	Literal []string `yaml:"literal"`
 	// Receiver is an expression for what stands before the name.
 	Receiver string `yaml:"receiver"`
 
@@ -56,6 +58,17 @@ type Rule struct {
 	// GroupPath the arguments that have it.
 	Group     []string `yaml:"group"`
 	GroupPath []string `yaml:"group_path"`
+	// Base are the arguments that a client is made with and that have the address
+	// for all of its calls.
+	Base []string `yaml:"base"`
+	// Beside are annotations of the same function that can have the path.
+	Beside []string `yaml:"beside"`
+	// Unless are annotations of the same function for which the rule is not used.
+	Unless []string `yaml:"unless"`
+	// Rooted says that a path that begins with / or ~/ does not get the one of
+	// the class in front.
+	Rooted bool `yaml:"rooted"`
+
 	// Handler says that the last argument names the function that handles it.
 	Handler bool `yaml:"handler"`
 
@@ -128,8 +141,8 @@ func (r *Rule) check() (err error) {
 		return errors.New("kind must be http or topic")
 	case r.Role != Provides && r.Role != Uses:
 		return errors.New("role must be provides or uses")
-	case (len(r.Annotation) == 0) == (len(r.Call) == 0):
-		return errors.New("it needs either annotation or call")
+	case min(1, len(r.Annotation))+min(1, len(r.Call))+min(1, len(r.Literal)) != 1:
+		return errors.New("it needs one of annotation, call and literal")
 	case len(r.Path) == 0:
 		return errors.New("it needs a path")
 	}
@@ -138,7 +151,7 @@ func (r *Rule) check() (err error) {
 			return fmt.Errorf("there is no language %q", l)
 		}
 	}
-	for _, p := range slices.Concat(r.Annotation, r.Call, r.Class, r.Group) {
+	for _, p := range slices.Concat(r.Annotation, r.Call, r.Literal, r.Class, r.Group, r.Beside, r.Unless) {
 		if _, err := path.Match(p, ""); err != nil {
 			return fmt.Errorf("%q: %w", p, err)
 		}
@@ -154,8 +167,12 @@ func matches(names []string, name string) bool {
 	})
 }
 
-// pick finds the first argument that has a value.
+// pick finds the first argument that has a value. One whose value is known is
+// better than a name that nothing is known about, such as the ctx in
+// client.Get(ctx, "/orders").
 func pick(a source.Args, where []string, resolve func(source.Value) source.Value) (source.Value, bool) {
+	var name source.Value
+	found := false
 	for _, w := range where {
 		first, field, nested := strings.Cut(w, ".")
 		var v source.Value
@@ -178,9 +195,12 @@ func pick(a source.Args, where []string, resolve func(source.Value) source.Value
 				continue
 			}
 		}
-		if v = resolve(v); v.Known || v.List != nil || strings.Trim(v.Text, "{}") != "" || v.Ident != "" {
+		if v = resolve(v); v.Known || v.List != nil || strings.Trim(v.Text, "{}") != "" {
 			return v, true
 		}
+		if v.Ident != "" && !found {
+			name, found = v, true
+		}
 	}
-	return source.Value{}, false
+	return name, found
 }

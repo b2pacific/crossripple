@@ -61,7 +61,7 @@ var languages = []*language{
 		name: "python", extensions: []string{".py"}, grammar: grammar(python.Language),
 		kinds:       map[string]string{"class_definition": Class, "function_definition": Function},
 		calls:       []string{"call"},
-		assignments: []string{"assignment"},
+		assignments: []string{"assignment", "as_pattern"},
 	},
 	{
 		name: "go", extensions: []string{".go"}, grammar: grammar(golang.Language),

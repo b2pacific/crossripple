@@ -30,7 +30,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "6"
+const version = "7"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -48,6 +48,7 @@ type file struct {
 	text                string
 	changed             bool
 	code                *source.File
+	consts              []source.Const // that other files can use
 	links               []contract.Link
 	chunks              []chunk.Chunk
 }
@@ -97,13 +98,16 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 		if err != nil {
 			return err
 		}
-		consts, constsNow, err := findConsts(ctx, tx, id, files)
+		consts, constsNow, err := findConsts(ctx, tx, id, rules, files)
 		if err != nil {
 			return err
 		}
 		if constsNow != constsBefore && before == now {
 			// A constant changed, so files that did not can mean something else.
 			if files, err = read(true); err != nil {
+				return err
+			}
+			if consts, constsNow, err = findConsts(ctx, tx, id, rules, files); err != nil {
 				return err
 			}
 		}
@@ -186,10 +190,13 @@ func sum(s string) string {
 
 var (
 	skipped = []string{
-		"node_modules", "vendor", "third_party", "build", "dist", "target", "out", "bin", "obj", ".git", ".gradle", ".idea", ".vscode",
+		"node_modules", "vendor", "third_party", "dist", "obj", ".git", ".gradle", ".idea", ".vscode",
 		".venv", "venv", "__pycache__", ".next", "coverage", "genproto", "generated",
 	}
-	noText = []string{
+	// These hold what a build made, but only beside the file that says how to
+	// build. Else they are names like any other, such as adapter/out in Java.
+	outputs = []string{"build", "target", "out", "bin"}
+	noText  = []string{
 		".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp", ".pdf", ".lock", ".map", ".csv", ".snap", ".sum", ".class", ".jar", ".zip", ".gz", ".woff", ".woff2", ".ttf", ".mp4",
 	}
 	manifests = []string{"go.mod", "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "requirements.txt", "requirements.in", "pyproject.toml", "Dockerfile", "setup.py"}
@@ -203,9 +210,24 @@ func list(ctx context.Context, root string) ([]string, error) {
 	if b, err := os.ReadFile(filepath.Join(root, ".ragignore")); err == nil { // #nosec G304 -- the user names the folder
 		own = ignore.CompileIgnoreLines(strings.Split(string(b), "\n")...)
 	}
+	built := map[string]bool{} // folders in which a build can put something
+	skip := func(d string) bool {
+		name, in := path.Base(d), path.Dir(d)
+		if slices.Contains(skipped, name) {
+			return true
+		}
+		if !slices.Contains(outputs, name) {
+			return false
+		}
+		if _, ok := built[in]; !ok {
+			es, err := os.ReadDir(filepath.Join(root, in))
+			built[in] = in == "." || err != nil || slices.ContainsFunc(es, func(e fs.DirEntry) bool { return manifest(e.Name()) })
+		}
+		return built[in]
+	}
 	keep := func(p string) bool {
-		for d := range strings.SplitSeq(path.Dir(p), "/") {
-			if slices.Contains(skipped, d) {
+		for d := path.Dir(p); d != "." && d != "/"; d = path.Dir(d) {
+			if skip(d) {
 				return false
 			}
 		}
@@ -226,14 +248,15 @@ func list(ctx context.Context, root string) ([]string, error) {
 			if err != nil {
 				return err
 			}
+			rel, err := filepath.Rel(root, p)
+			rel = filepath.ToSlash(rel)
 			if d.IsDir() {
-				if p != root && slices.Contains(skipped, d.Name()) {
+				if err == nil && p != root && skip(rel) {
 					return filepath.SkipDir
 				}
-				return nil
+				return err
 			}
-			rel, err := filepath.Rel(root, p)
-			if rel = filepath.ToSlash(rel); err == nil && keep(rel) {
+			if err == nil && keep(rel) {
 				all = append(all, rel)
 			}
 			return err
@@ -246,12 +269,16 @@ func list(ctx context.Context, root string) ([]string, error) {
 	return slices.Compact(all), nil
 }
 
+func manifest(name string) bool {
+	return slices.Contains(manifests, name) || strings.HasSuffix(name, ".csproj")
+}
+
 // findServices names the program that a file is a part of: the nearest folder
 // above it that can be built on its own.
 func findServices(repo string, paths []string) func(string) string {
 	has := map[string]bool{}
 	for _, p := range paths {
-		if slices.Contains(manifests, path.Base(p)) || strings.HasSuffix(p, ".csproj") {
+		if manifest(path.Base(p)) {
 			has[path.Dir(p)] = true
 		}
 	}
@@ -321,14 +348,15 @@ func parallel(files []*file, do func(*file)) {
 
 // findConsts joins the constants of files that were read now with the ones that
 // are known from before.
-func findConsts(ctx context.Context, tx pgx.Tx, repo int64, files []*file) (contract.Consts, string, error) {
+func findConsts(ctx context.Context, tx pgx.Tx, repo int64, rules contract.Rules, files []*file) (contract.Consts, string, error) {
 	var all []source.Const
 	var same []string
 	for _, f := range files {
 		if !f.changed {
 			same = append(same, f.path)
 		} else if f.code != nil && !isTest(f.path) {
-			all = append(all, f.code.Consts()...)
+			f.consts = append(f.code.Consts(), rules.Shared(f.code)...)
+			all = append(all, f.consts...)
 		}
 	}
 	rows, err := tx.Query(ctx, `SELECT c.owner, c.name, c.value FROM const c JOIN file f ON f.id = c.file_id WHERE f.repo_id = $1 AND f.path = ANY($2)`, repo, same)
@@ -400,10 +428,8 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		byName := map[string]int64{}
 		if f.code != nil {
 			lang = f.code.Lang
-			if !isTest(f.path) {
-				for _, c := range f.code.Consts() {
-					constRows = append(constRows, []any{id, c.Owner, c.Name, c.Value})
-				}
+			for _, c := range f.consts {
+				constRows = append(constRows, []any{id, c.Owner, c.Name, c.Value})
 			}
 			for j, y := range f.code.Symbols {
 				symbolRows = append(symbolRows, []any{symbolID + int64(j), id, repo, y.Kind, y.Name, y.Full, y.Signature, y.Start, y.End})

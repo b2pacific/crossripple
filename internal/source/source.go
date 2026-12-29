@@ -83,7 +83,10 @@ type File struct {
 	Text    string
 	Symbols []Symbol
 	Calls   []Call
-	Vars    []Var
+	// Literals are the values of structs in Go. Only Name, Args, Line and Symbol
+	// are set, and Name has the package.
+	Literals []Call
+	Vars     []Var
 	// Broken is set if parts of the file could not be understood.
 	Broken bool
 	// Outside finds the text of a name that another file defines.
@@ -217,6 +220,9 @@ func (r *reader) walk(n *sitter.Node, symbol, inside int, decorators []*sitter.N
 	}
 	if slices.Contains(r.l.calls, kind) {
 		inside = r.call(n, symbol, inside)
+	}
+	if kind == "composite_literal" {
+		r.structs(n, symbol)
 	}
 	var before []*sitter.Node
 	for _, c := range children(n) {
@@ -419,8 +425,35 @@ func (r *reader) args(n *sitter.Node) Args {
 	return a
 }
 
+// structs reads kafka.Message{…} and []kafka.Message{{…}, {…}}.
+func (r *reader) structs(n *sitter.Node, symbol int) {
+	t, body := n.ChildByFieldName("type"), n.ChildByFieldName("body")
+	if t == nil || body == nil {
+		return
+	}
+	all := []*sitter.Node{body}
+	if e := t.ChildByFieldName("element"); e != nil {
+		t, all = e, nil
+		for _, c := range children(body) {
+			if v := inner(c); v.Kind() == "literal_value" {
+				all = append(all, v)
+			}
+		}
+	}
+	name := strings.TrimPrefix(generic(r.str(t)), "*")
+	if !strings.Contains(name, ".") || strings.ContainsAny(name, " []{}") {
+		return
+	}
+	for _, v := range all {
+		r.file.Literals = append(r.file.Literals, Call{Name: name, Args: Args{Named: r.value(v).Field}, Line: line(v), Symbol: symbol, Inside: -1, On: -1, from: offset(v.StartByte())})
+	}
+}
+
 func (r *reader) assign(n *sitter.Node, symbol int) {
 	left, right := n.ChildByFieldName("left"), n.ChildByFieldName("right")
+	if cs := children(n); n.Kind() == "as_pattern" && len(cs) == 2 { // with f() as x
+		left, right = cs[1], cs[0]
+	}
 	if left == nil {
 		left, right = n.ChildByFieldName("name"), n.ChildByFieldName("value")
 	}

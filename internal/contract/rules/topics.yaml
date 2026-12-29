@@ -86,6 +86,38 @@ role: provides
 call: [DefaultProduceTopic]
 path: ["0"]
 ---
+id: go-kafka-write
+languages: [go]
+needs: [segmentio/kafka-go, confluent-kafka-go, IBM/sarama, Shopify/sarama, twmb/franz-go]
+kind: topic
+role: provides
+literal: [kafka.Message, kafka.Writer, kafka.WriterConfig, sarama.ProducerMessage, kgo.Record]
+path: [Topic, TopicPartition.Topic]
+---
+id: go-kafka-read
+languages: [go]
+needs: [segmentio/kafka-go]
+kind: topic
+role: uses
+literal: [kafka.ReaderConfig]
+path: [Topic, GroupTopics]
+---
+id: go-kafka-subscribe
+languages: [go]
+needs: [confluent-kafka-go]
+kind: topic
+role: uses
+call: [Subscribe, SubscribeTopics]
+path: ["0"]
+---
+id: go-kafka-group
+languages: [go]
+needs: [IBM/sarama, Shopify/sarama]
+kind: topic
+role: uses
+call: [Consume]
+path: ["1"]
+---
 id: dotnet-kafka-produce
 languages: [csharp]
 kind: topic
