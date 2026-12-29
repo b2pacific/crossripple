@@ -70,6 +70,15 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 // Files is like Run for a folder of which it is known what belongs to the
 // repository. If files is nil, git is asked.
 func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string) (*Result, error) {
+	return run(ctx, s, rules, name, root, files, false)
+}
+
+// Documents is like Files for a folder that has only documents, wherever it is.
+func Documents(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string) (*Result, error) {
+	return run(ctx, s, rules, name, root, append([]string{}, files...), true) // empty, but not nil
+}
+
+func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root string, files []string, documents bool) (*Result, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -81,6 +90,7 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 	if err != nil {
 		return nil, err
 	}
+	plain = plain || documents
 	now := version + " " + fingerprint(rules)
 	res := &Result{}
 	err = pgx.BeginFunc(ctx, s, func(tx pgx.Tx) error {

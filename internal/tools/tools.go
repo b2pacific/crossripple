@@ -13,7 +13,7 @@ import (
 	"github.com/b2pacific/crossripple/internal/query"
 )
 
-const about = `This server knows the code and the documents of a company: several repositories, how they depend on each other, and folders with files such as PDF, Word and mail.
+const about = `This server knows the code and the documents of a company: several repositories, how they depend on each other, folders with files such as PDF, Word and mail, and issues and pull requests from GitHub, each in one file with its address at the top.
 For why something is as it is, for rules and for decisions, call search with only=docs. A document can be out of date; where it and the code differ, say so.
 Before you change an endpoint, a message topic, a gRPC method or a shared function, call impact to see what can break, also in other repositories.
 Links are found by reading the code, not by running it. Each one says how sure it is; check the unsure ones by reading the code. An empty answer means that nothing was found, not that nothing exists.

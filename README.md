@@ -101,6 +101,22 @@ Documents that speak of it:
 
 A folder counts as a repository for the [access](#access) of a token, so keep what only some people may read in a folder of its own.
 
+### Issues and pull requests
+
+They often say why the code is as it is:
+
+```sh
+./bin/crossripple index github:acme/orders     # the first time all, later what is new
+./bin/crossripple search -only docs "why do we retry refunds"
+```
+
+Each issue and pull request becomes a text with its state, its description and its comments, also those on lines of code. The name in the index is `acme/orders`, apart from the one of the code, so a token must name it too. That matters if the issues are private.
+
+- crossripple takes the token from `GITHUB_TOKEN`, or from `gh` if you are logged in there. It only needs to read issues and pull requests, and nothing is written to GitHub. For GitHub Enterprise, set `GITHUB_API_URL`.
+- The texts are kept in the cache folder of your account on this computer (`~/.cache/crossripple`, or `~/Library/Caches/crossripple` on a Mac), and `remove` deletes them.
+- What was deleted on GitHub stays until you run `index -full github:acme/orders`.
+- Comments and pull requests of bots are left out. The text above a review, the changed files and discussions are not read yet.
+
 ### For coding agents
 
 ```sh
@@ -137,6 +153,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Gateways | nginx, Kong, Spring Cloud Gateway |
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
+| GitHub | issues and pull requests, with their comments |
 
 ## How it works
 
@@ -167,7 +184,7 @@ What a token does not open is left out of every answer, also of the map and of t
 
 ## Limits
 
-- It reads files. It does not connect to Slack, Notion, Google Drive or an issue tracker; what they export as files can be indexed.
+- It reads files and GitHub. It does not connect to Slack, Notion, Google Drive or Jira; what they export as files can be indexed.
 - It reads code, and does not run it. Addresses that exist only in a configuration service or in a cluster are not seen.
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.
