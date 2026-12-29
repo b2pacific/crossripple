@@ -111,11 +111,12 @@ func call(id string) {
 	req, err := http.NewRequest("GET", base+"/a/"+id, nil)
 }`, `class Server 3-3
 method Server.Routes 4-8
+function Server.Routes.GET /y 7-7
 function call 9-12
 Server.Routes: r . Group(/v1)
 Server.Routes: v1 . GET(/x/:id, ~s.show)
 Server.Routes: http . HandleFunc(GET /y, ?)
-Server.Routes: s . show()
+Server.Routes.GET /y: s . show()
 call: fmt . Sprintf(%s/items/%s, ~base, ~id)
 call: http . NewRequest(GET, http://stock/a/{}, ?)`},
 		{"a.ts", "const API = process.env.API || 'http://stock';\n@Controller('cats')\nexport class Cats {\n  @Get(':id')\n  find(id: string) { return this.http.get<Cat>(`${API}/items/${id}?a=1`); }\n}\nexport const load = async (id) => { await fetch('/x/' + id, { method: 'POST', body }); };\nrouter.route('/z').get(load);\napp.get('/w', (req, res) => { load(1); });\n", `class Cats 2-6
@@ -123,12 +124,13 @@ call: http . NewRequest(GET, http://stock/a/{}, ?)`},
 method Cats.find 4-5
   @Get(:id)
 function load 7-7
+function GET /w 9-9
 Cats.find: this.http . get(http://stock/items/{}?a=1)
 load:  . fetch(/x/{}, {body=~body, method=POST})
 -: router.route('/z') . get(~load)
 -: router . route(/z)
 -: app . get(/w, ?)
--:  . load(1)`},
+GET /w:  . load(1)`},
 		{"a.cs", `
 [ApiController, Route("api/[controller]")]
 public class CartController : Base {
@@ -177,4 +179,30 @@ func FuzzParse(f *testing.F) {
 			Parse(ext, []byte(src))
 		}
 	})
+}
+
+// Functions without a name that answer an endpoint are symbols, and others not.
+func TestHandlers(t *testing.T) {
+	for _, tc := range []struct{ path, src, want string }{
+		{"a.js", "app.get('/a', (req, res) => {});", "GET /a"},
+		{"a.js", "app.get('/a.json', auth, wrap(async function (req, res) { list.map(x => x); }));", "GET /a.json"},
+		{"a.js", "app.all('/a', check(() => 1), (req, res) => {} /* last */);", "ANY /a"},
+		{"A.java", "class A { void f() { api.get(x -> x); } }", "A, f"},
+		{"a.js", "app.get(PATH, () => {});", "GET"},
+		{"a.js", "users.router.get('/', () => {}); ordersRouter.get('/', () => {}); itemsRouter.get('/', () => {});", "GET /, GET / #2, GET / #3"},
+		{"a.ts", "router.route('/a/:id').get((req, res) => {}).delete((req, res) => {});", "DELETE /a/:id, GET /a/:id"},
+		{"a.ts", "export default (app) => { const h = () => {}; app.post('/a', h); app.post('/b', () => {}); };", "POST /b, h"},
+		{"a.js", "axios.get('/a', () => {}); $.get('/b', () => {}); http.get('/c', () => {}); list.any(() => {}); it('/x', () => {});", ""},
+		{"a.go", "package a\nfunc f() { r.Route(\"/a\", func(r R) { r.Get(\"/b\", func(w W, q *Q) {}) }); http.HandleFunc(\"POST /c\", func(w W, q *Q) {}) }", "GET /b, POST /c, f"},
+		{"a.cs", "class P { void M() { app.MapGet(\"/a/{id}\", async (int id) => { }); list.Any(x => x); } }", "GET /a/{id}, M, P"},
+	} {
+		var got []string
+		for _, s := range Parse(tc.path, []byte(tc.src)).Symbols {
+			got = append(got, s.Name)
+		}
+		slices.Sort(got)
+		if s := strings.Join(got, ", "); s != tc.want {
+			t.Errorf("%s\n%s, want %s", tc.src, s, tc.want)
+		}
+	}
 }

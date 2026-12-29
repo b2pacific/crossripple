@@ -70,8 +70,13 @@ func TestRun(t *testing.T) {
 		"mail.ts":      "import { Kafka } from 'kafkajs';\nasync function listen() {\n  await consumer.subscribe({ topic: 'order-created' });\n}\n",
 	})
 	storetest.Index(t, s, "web", web)
+	page := t.TempDir()
+	storetest.Write(t, page, map[string]string{"requirements.txt": "requests", "page.py": "import requests\ndef show(id):\n    requests.get(f'http://cart/cart/{id}')\ndef add():\n    requests.post('http://cart/cart')\n"})
+	storetest.Index(t, s, "page", page)
 	at := map[string]string{
-		"stock":  commit(t, map[string]string{"go.mod": "module stock", "main.go": stock, "README.md": "text"}),
+		"stock": commit(t, map[string]string{"go.mod": "module stock", "main.go": stock, "README.md": "text"}),
+		"cart": commit(t, map[string]string{"package.json": "{}", "app.js": "const app = require('express')();\napp.get('/cart/:id', (req, res) => { res.json(1); });\n" +
+			"app.post('/cart', auth, wrap(async (req, res) => { load(); }));\nfunction load() { return 'a'; }\n"}),
 		"orders": commit(t, map[string]string{"requirements.txt": "fastapi", "app.py": orders}),
 	}
 	for name, root := range at {
@@ -106,6 +111,10 @@ func TestRun(t *testing.T) {
 			"removed GET /unused for ", false},
 		"a function behind an endpoint": {"stock", "main.go", []string{"return 1", "return 2"},
 			"changed quantity for check_stock", false},
+		"the code of a handler without a name": {"cart", "app.js", []string{"res.json(1)", "res.json(2)"},
+			"changed GET /cart/:id for show", false},
+		"a function that only such a handler calls": {"cart", "app.js", []string{"return 'a'", "return 'b'"},
+			"changed load for add", false},
 		"a topic has another name": {"orders", "app.py", []string{"order-created", "order-made"},
 			"removed order-created for listen", true},
 		"a call to nothing": {"orders", "app.py", []string{"/items/{item}", "/item/{item}"},

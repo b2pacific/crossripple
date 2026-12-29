@@ -227,14 +227,14 @@ app.post('/orders', (req, res) => {
   producer.send({ topic: 'kafka-orders', messages });
   map.get('x/y');
 });
-function show() {}`, `7 uses GET /ping
-7 uses ANY /pong
-5 uses POST /items/{}/reserve open
-6 uses PUT /users
+function show() {}`, `7 uses GET /ping in POST /orders
+7 uses ANY /pong in POST /orders
+5 uses POST /items/{}/reserve open in POST /orders
+6 uses PUT /users in POST /orders
 3 provides DELETE /orders/{} in drop
 3 provides GET /orders/{} in show
-4 provides POST /orders
-8 provides kafka-orders`},
+4 provides POST /orders in POST /orders
+8 provides kafka-orders in POST /orders`},
 		"nest": {"a.ts", `import { Controller, Get } from '@nestjs/common';
 @Controller('cats')
 export class Cats {
