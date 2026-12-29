@@ -66,7 +66,16 @@ It also lists new calls for which no endpoint was found, and places in other ser
 - `-repo NAME` is for a folder whose name is not the one in the index, such as a worktree.
 - `-exit-code` ends with 2 if there is a new call to nothing, or if something breaks that is at least 50% sure. For CI, use it with `-json`, the whole history (`fetch-depth: 0`), and a `DATABASE_URL` with an index of the other repositories, in which it must be allowed to write.
 
-Changes to fields in requests and answers are not compared.
+It compares the fields of JSON too: those of structs, classes, records, models and interfaces, and of objects written in an answer, such as `res.json({ … })`. It says when a field is gone, has another type, or is needed in requests now, and shows the line where a caller has its name:
+
+```console
+Fields that changed, and that callers seem to need:
+  price was decimal and is string  eShop/src/Catalog.API/Model/CatalogItem.cs:16
+    of GET /api/catalog/items/{}
+      used by CatalogService.GetCatalogItem  eShop/src/WebAppComponents/Services/CatalogService.cs:14 (50% sure), which has the name in src/WebAppComponents/Catalog/CatalogItem.cs:7
+```
+
+This goes by names, and does not follow values. An answer is only compared if the code of its handler, or of a function that it calls, says which type or object it is. Fields in OpenAPI and `.proto` files are not compared yet.
 
 ### For coding agents
 
