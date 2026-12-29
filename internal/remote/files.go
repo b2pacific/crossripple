@@ -100,7 +100,7 @@ func Forget(root string) error {
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	// Such as github/OWNER/REPO/text, or notion/NAME/text.
-	if len(parts) < 3 || len(parts) > 4 || parts[len(parts)-1] != "text" || !slices.Contains([]string{"github", "jira", "confluence", "notion"}, parts[0]) {
+	if len(parts) < 3 || len(parts) > 4 || parts[len(parts)-1] != "text" || !slices.Contains([]string{"github", "jira", "confluence", "notion", "slack"}, parts[0]) {
 		return nil
 	}
 	dir := filepath.Dir(root)

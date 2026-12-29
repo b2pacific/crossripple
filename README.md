@@ -141,9 +141,25 @@ They work like GitHub: the first run reads everything, later ones what is new, a
 - Jira comments made by apps are left out. Attachments, whiteboards and archived pages are not read. In Notion, open comments on a page are read when the page itself changed, and those on a single paragraph are not.
 - `index -full` reads everything again, for changes that a service does not report.
 
+### Slack
+
+```sh
+export SLACK_TOKEN=xoxb-...
+./bin/crossripple index slack:payments        # one channel; in the index it is slack/payments
+```
+
+A thread becomes a document with its address. What is said outside of threads is kept by day, and cut where nobody wrote for an hour. If a message names `PAY-12` or links to a page, `about` shows the thread there.
+
+- [Make an app](https://api.slack.com/apps) for your own workspace, with the bot scopes `channels:read`, `channels:history` and `users:read`, and for private channels also `groups:read` and `groups:history`. Install it, and invite it to each channel that it should read. It sees no others, and never direct messages.
+- **Everybody who may ask about the channel sees all of it**, also if it is a private one. In a channel that is shared with other companies, their messages are read too. Tell the people in it, and look at the rules of your company first.
+- Each run lists the whole channel, so messages that were changed or deleted are right in the index afterwards. Slack allows about 50 requests in a minute, and each thread needs one the first time: a thousand threads take around 20 minutes. If that stops, the next run goes on from there.
+- A change of an old reply is seen only when the thread has a new or a deleted one, or with `index -full`.
+- What bots write is left out, except where people answer to it, such as an alarm. Files are only named, not read.
+- What Slack does not show any more, as on a free plan after some time, also leaves the index.
+
 ### What belongs together
 
-Issues, pull requests, pages, documents and code name each other: by a key such as `PAY-12`, by a number such as `#12`, or by a link. `about` follows these names in both directions, whatever the source:
+Issues, pull requests, pages, threads in Slack, documents and code name each other: by a key such as `PAY-12`, by a number such as `#12`, or by a link. `about` follows these names in both directions, whatever the source:
 
 ```console
 $ crossripple about PAY-12
@@ -202,6 +218,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
 | GitHub | issues and pull requests, with their comments |
 | Jira, Confluence, Notion | issues, pages and blog posts, with their comments |
+| Slack | threads and other messages of a channel |
 
 ## How it works
 
@@ -232,7 +249,7 @@ What a token does not open is left out of every answer, also of the map and of t
 
 ## Limits
 
-- It reads files, GitHub, Jira, Confluence and Notion. It does not connect to Slack or Google Drive; what they export as files can be indexed.
+- It reads files, GitHub, Jira, Confluence, Notion and Slack. It does not connect to Google Drive or Microsoft Teams; what they export as files can be indexed.
 - It reads code, and does not run it. Addresses that exist only in a configuration service or in a cluster are not seen.
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.

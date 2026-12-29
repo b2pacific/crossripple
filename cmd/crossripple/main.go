@@ -32,6 +32,7 @@ import (
 	"github.com/b2pacific/crossripple/internal/query"
 	"github.com/b2pacific/crossripple/internal/remote"
 	"github.com/b2pacific/crossripple/internal/server"
+	"github.com/b2pacific/crossripple/internal/slack"
 	"github.com/b2pacific/crossripple/internal/store"
 	"github.com/b2pacific/crossripple/internal/tools"
 )
@@ -49,6 +50,9 @@ and what the documents say about it.
   crossripple index notion:NAME   the same for issues in Jira, for pages in Confluence,
                                and for the pages in Notion that are shared with
                                the token. NAME is yours to choose
+  crossripple index slack:CHANNEL [NAME]
+                               the same for a channel in Slack that the app of the
+                               token is in
   crossripple repos               list the repositories
   crossripple remove NAME         forget a repository or a folder
 
@@ -73,7 +77,7 @@ programs, -n for the number of results.
 
 Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, EMBED_PAUSE,
 GITHUB_TOKEN, GITHUB_API_URL, ATLASSIAN_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN,
-NOTION_TOKEN, RULES_DIR, ADDR, TOKENS_FILE
+NOTION_TOKEN, SLACK_TOKEN, RULES_DIR, ADDR, TOKENS_FILE
 `
 
 func main() {
@@ -107,7 +111,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	asJSON := fs.Bool("json", false, "print JSON")
 	only := fs.String("only", "", "for search: `code or docs`")
 	exitCode := fs.Bool("exit-code", false, "for diff: end with 2 if something breaks")
-	full := fs.Bool("full", false, "for index of github, jira, confluence and notion: get everything again")
+	full := fs.Bool("full", false, "for index of github, jira, confluence, notion and slack: get everything again")
 	n := fs.Int("n", 8, "number of results")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -296,6 +300,13 @@ var sources = map[string]func(ctx context.Context, what string, full bool, log i
 		}
 		return c.Sync(ctx, what, full)
 	},
+	"slack": func(ctx context.Context, what string, full bool, log io.Writer) (string, []index.Thread, error) {
+		c, err := slack.New(log)
+		if err != nil {
+			return "", nil, err
+		}
+		return c.Sync(ctx, what, full)
+	},
 }
 
 func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []string, full bool, out, log io.Writer) error {
@@ -308,6 +319,9 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 	if kind, what, ok := strings.Cut(args[0], ":"); ok && sources[kind] != nil {
 		if kind == "jira" {
 			what = strings.ToUpper(what)
+		}
+		if kind == "slack" {
+			what = strings.TrimPrefix(what, "#")
 		}
 		if name = what; kind != "github" { // which has an owner before the name
 			name = kind + "/" + what
