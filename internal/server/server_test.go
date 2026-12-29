@@ -62,6 +62,8 @@ func TestServer(t *testing.T) {
 		{open, "/api/repos", "", "evil.example", 403, "", "orders"},
 		{open, "/api/search?q=warehouse", "", "localhost", 200, "loadItem", ""},
 		{open, "/api/search", "", "localhost", 400, "q must", ""},
+		{open, "/api/search?q=warehouse&only=docs", "", "localhost", 200, `"hits":[]`, "loadItem"},
+		{open, "/api/search?q=warehouse&only=x", "", "localhost", 400, "only must", ""},
 		{open, "/api/search?q=x&n=-1", "", "localhost", 400, "n must", ""},
 		{open, "/api/impact?q=/items/1", "", "localhost", 200, `"services":["orders","web"]`, ""},
 		{open, "/api/impact?q=nothing", "", "localhost", 404, "not found", ""},

@@ -1,4 +1,5 @@
-// Command crossripple indexes repositories and answers questions about them.
+// Command crossripple indexes repositories and documents, and answers questions
+// about them.
 package main
 
 import (
@@ -31,13 +32,16 @@ import (
 	"github.com/b2pacific/crossripple/internal/tools"
 )
 
-const usage = `crossripple shows how the code of many repositories hangs together.
+const usage = `crossripple shows how the code of many repositories hangs together,
+and what the documents say about it.
 
-  crossripple index PATH [NAME]   read a repository, or bring it up to date
+  crossripple index PATH [NAME]   read a repository or a folder with documents, or
+                               bring it up to date
   crossripple repos               list the repositories
   crossripple remove NAME         forget a repository
 
-  crossripple search QUESTION     find code by words and by meaning
+  crossripple search QUESTION     find code and documents by words and by meaning.
+                               With -only code or -only docs, just one of them
   crossripple impact WHAT         what can break if WHAT changes: an endpoint such as
                                "GET /orders/{id}", a topic, or a function
   crossripple map                 which service depends on which
@@ -86,6 +90,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	fs.SetOutput(log)
 	repo := fs.String("repo", "", "only this `repository`")
 	asJSON := fs.Bool("json", false, "print JSON")
+	only := fs.String("only", "", "for search: `code or docs`")
 	exitCode := fs.Bool("exit-code", false, "for diff: end with 2 if something breaks")
 	n := fs.Int("n", 8, "number of results")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -162,7 +167,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		}
 		return show(rs, func() {
 			for _, r := range rs {
-				fmt.Fprintf(out, "%-32s %6d files %7d symbols %5d provided %5d used\n", r.Name, r.Files, r.Symbols, r.Provides, r.Uses)
+				fmt.Fprintf(out, "%-32s %6d files %6d documents %7d symbols %5d provided %5d used\n", r.Name, r.Files, r.Docs, r.Symbols, r.Provides, r.Uses)
 			}
 		})
 	case "remove":
@@ -174,6 +179,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		if err := need(1, "a question"); err != nil {
 			return err
 		}
+		q.Only = *only
 		hits, semantic, err := q.Search(ctx, strings.Join(rest, " "), *n)
 		if err != nil {
 			return err
@@ -239,6 +245,9 @@ func doIndex(ctx context.Context, s *store.Store, client *embed.Client, args []s
 	fmt.Fprintf(out, "%s: %d files, %d read, %d removed\n", name, res.Files, res.Changed, res.Removed)
 	if len(res.Broken) > 0 {
 		fmt.Fprintf(log, "%d files were understood only in part, such as %s\n", len(res.Broken), res.Broken[0])
+	}
+	for _, u := range res.Unread {
+		fmt.Fprintf(log, "not read: %s\n", u)
 	}
 	if client == nil {
 		return nil

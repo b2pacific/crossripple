@@ -4,6 +4,8 @@
 
 crossripple reads the code of many repositories and joins them: who answers `GET /orders/{id}` and who calls it, who writes to a topic and who reads from it, which gRPC client talks to which server. Then it follows a change across services and shows the file and line for every step. People use it on a web page or in the terminal, and coding agents use it over MCP.
 
+It also reads [documents](#documents): PDF, Office files, web pages and mail. They are found by the same search, and `impact` says which of them speak of what you change.
+
 ![A map of the services in Google's Online Boutique, with the links of the cart service](docs/images/map.png)
 
 ```console
@@ -37,6 +39,7 @@ make db build
 
 ./bin/crossripple index ~/code/orders      # once for each repository
 ./bin/crossripple index ~/code/web
+./bin/crossripple index ~/wiki handbook     # a folder with documents, and a name for it
 
 ./bin/crossripple impact "GET /orders/{id}"
 ./bin/crossripple map                      # which service needs which
@@ -77,6 +80,27 @@ Fields that changed, and that callers seem to need:
 
 This goes by names, and does not follow values. An answer is only compared if the code of its handler, or of a function that it calls, says which type or object it is. Fields in OpenAPI and `.proto` files are not compared yet.
 
+### Documents
+
+`index` takes any folder, also one without code: a shared drive that is on your computer, or an export of a wiki. Each document becomes text with its headings, pages, slides or sheets, and is cut there for the search.
+
+```console
+$ crossripple search -only docs "how long do customers have to return something"
+handbook/refunds.docx:1-7  Refund policy
+$ crossripple impact "POST /refunds"
+…
+Documents that speak of it:
+  handbook/refunds.docx:5  Refund policy (names POST /refunds)
+```
+
+- **PDF, Word, PowerPoint, Excel and mail** (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.eml`) are read everywhere, also in repositories. Markdown and other text always was.
+- **HTML and CSV** are documents only in folders that are not in git. In a repository they are a part of the program: pages stay as they are, and tables are left out.
+- `impact` compares the endpoints, topics and names of functions that a document has with the code. It does not know if a document is right, only that someone should look.
+- What could not be read is said after `index`: scans, as there is no text recognition, and files with a password. Pictures, comments, and the attachments of mail are not read. Neither are the old formats `.doc`, `.ppt` and `.xls`.
+- Line numbers of such a document are the ones of its text, which `read_file` and the web page show.
+
+A folder counts as a repository for the [access](#access) of a token, so keep what only some people may read in a folder of its own.
+
 ### For coding agents
 
 ```sh
@@ -97,7 +121,7 @@ export EMBED_MODEL=nomic-embed-text     # EMBED_URL is Ollama if you do not set 
 
 To keep a laptop cool while a large repository is read for the first time, set `EMBED_PAUSE=3s`: the model then rests after every 32 pieces.
 
-Your code goes to the server in `EMBED_URL`, and nowhere else. If it does not answer, search goes on with words.
+Your code and your documents go to the server in `EMBED_URL`, and nowhere else. If it does not answer, search goes on with words.
 
 For 40 questions in everyday words, the right code was the first result 17 times with a model and 9 times without, and among the first ten 30 and 23 times.
 
@@ -112,6 +136,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | gRPC | clients and servers in all six languages |
 | Gateways | nginx, Kong, Spring Cloud Gateway |
 | Also | OpenAPI and `.proto` files |
+| Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
 
 ## How it works
 
@@ -142,6 +167,7 @@ What a token does not open is left out of every answer, also of the map and of t
 
 ## Limits
 
+- It reads files. It does not connect to Slack, Notion, Google Drive or an issue tracker; what they export as files can be indexed.
 - It reads code, and does not run it. Addresses that exist only in a configuration service or in a cluster are not seen.
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.

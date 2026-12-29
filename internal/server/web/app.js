@@ -47,6 +47,8 @@ function showImpact(im) {
     (kids[i] || []).forEach(k => add(k, depth + 1));
   };
   (kids[-1] || []).forEach(i => add(i, 0));
+  if (im.documents.length) $('answer').append(el('h2', {}, 'Documents that speak of it'));
+  for (const d of im.documents) $('answer').append(el('div', { class: 'step' }, el('strong', {}, d.title || d.path), el('div', {}, place(d)), el('div', { class: 'why' }, 'names ' + d.about)));
 }
 
 function showHits(r) {
@@ -63,7 +65,7 @@ $('ask').addEventListener('submit', async e => {
   if (!q) return;
   try {
     const mode = $('mode').value;
-    const r = await get(mode, { q });
+    const r = await (mode === 'impact' ? get(mode, { q }) : get('search', mode === 'search' ? { q } : { q, only: mode }));
     mode === 'impact' ? showImpact(r) : showHits(r);
   } catch (err) { $('note').textContent = err.message; }
 });
