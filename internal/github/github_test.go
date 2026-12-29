@@ -31,7 +31,7 @@ func TestSync(t *testing.T) {
 		if r.URL.Path == "/graphql" {
 			b, _ := io.ReadAll(r.Body)
 			asked = append(asked, regexp.MustCompile(`number: (\d+)`).FindString(string(b)))
-			fmt.Fprint(w, `{"data":{"repository":{"p2":{"files":{"totalCount":1,"nodes":[{"path":"pay.go"}]}}}}}`)
+			fmt.Fprint(w, `{"data":{"repository":{"p2":{"headRefName":"fix/pay-7-x","files":{"totalCount":1,"nodes":[{"path":"pay.go"}]}}}}}`)
 			return
 		}
 		list := strings.TrimPrefix(r.URL.Path, "/repos/a/b/")
@@ -58,6 +58,9 @@ func TestSync(t *testing.T) {
 		for _, th := range threads {
 			files = append(files, th.Path)
 			if (th.Pull != nil) != (th.Path == "pulls/2.md") || th.Pull != nil && fmt.Sprint(*th.Pull) != "{2 Faster Merged 2026-01-05 [pay.go]}" {
+				t.Errorf("%+v", th)
+			}
+			if th.Path == "pulls/2.md" && fmt.Sprint(th.Key, " ", th.Title, " ", th.Status, " ", th.Hidden) != "a/b#2 Faster Merged 2026-01-05 FIX/PAY-7-X" {
 				t.Errorf("%+v", th)
 			}
 		}
@@ -146,8 +149,8 @@ func TestChanged(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &Client{URL: srv.URL + "/api/v3", Token: "x"}
-	answer = `{"data":{"repository":{"p1":{"files":{"totalCount":101,"nodes":[{"path":"a"}]}},"p2":null,"p3":{"files":{"totalCount":1,"nodes":[{"path":"b"}]}}}},"errors":[{"type":"NOT_FOUND","message":"no 2"}]}`
-	if got, err := c.changed(t.Context(), "a/b", []int{1, 2, 3}); err != nil || fmt.Sprint(got) != "map[1:[] 2:[] 3:[b]]" {
+	answer = `{"data":{"repository":{"p1":{"headRefName":"pay-7","files":{"totalCount":101,"nodes":[{"path":"a"}]}},"p2":null,"p3":{"files":{"totalCount":1,"nodes":[{"path":"b"}]}}}},"errors":[{"type":"NOT_FOUND","message":"no 2"}]}`
+	if got, err := c.changed(t.Context(), "a/b", []int{1, 2, 3}); err != nil || fmt.Sprint(got) != "map[1:{[] pay-7} 2:{[] } 3:{[b] }]" {
 		t.Error(got, err)
 	}
 	for _, answer = range []string{`{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"no"}]}`, `{"data":{"repository":{}},"errors":[{"type":"FORBIDDEN","message":"no"}]}`, `{}`} {

@@ -615,6 +615,9 @@ func (im *Impact) Write(out io.Writer) {
 	}
 	for _, p := range im.Pulls {
 		fmt.Fprintf(out, "  %s/%s  %s (%s, %s)\n", p.Repo, p.Path, p.Title, p.Status, strings.Join(p.Files, ", "))
+		for _, s := range p.Reasons {
+			fmt.Fprintf(out, "    for %s  %s/%s\n", s.name(), s.Repo, s.Path)
+		}
 	}
 }
 

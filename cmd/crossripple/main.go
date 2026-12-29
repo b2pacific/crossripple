@@ -56,6 +56,8 @@ and what the documents say about it.
                                With -only code or -only docs, just one of them
   crossripple impact WHAT         what can break if WHAT changes: an endpoint such as
                                "GET /orders/{id}", a topic, or a function
+  crossripple about WHAT          what belongs to an issue, a pull request or a page:
+                               PAY-12, OWNER/REPO#12, an address, or NAME/PATH
   crossripple map                 which service depends on which
   crossripple lost                calls for which no endpoint was found
 
@@ -120,7 +122,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		}
 		return nil
 	}
-	commands := []string{"index", "repos", "remove", "search", "impact", "map", "lost", "diff", "serve", "mcp"}
+	commands := []string{"index", "repos", "remove", "search", "impact", "about", "map", "lost", "diff", "serve", "mcp"}
 	if !slices.Contains(commands, args[0]) {
 		return fmt.Errorf("there is no command %q; see crossripple help", args[0])
 	}
@@ -227,6 +229,15 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 			return err
 		}
 		return show(im, func() { im.Write(out) })
+	case "about":
+		if err := need(1, "an issue, a pull request or a page"); err != nil {
+			return err
+		}
+		a, err := q.About(ctx, strings.Join(rest, " "))
+		if err != nil {
+			return err
+		}
+		return show(a, func() { a.Write(out) })
 	}
 	g, err := q.Graph(ctx)
 	if err != nil {

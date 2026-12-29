@@ -14,6 +14,8 @@ type Pull struct {
 	Title  string   `json:"title"`
 	Status string   `json:"status"`
 	Files  []string `json:"files"` // that both have
+	// Reasons are the issues and pages that it names.
+	Reasons []Subject `json:"reasons"`
 }
 
 const mostPulls = 5
@@ -34,9 +36,13 @@ func (q Reader) pulls(ctx context.Context, im *Impact) ([]Pull, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Pull])
-	if out == nil {
-		out = []Pull{}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Pull, error) {
+		p := Pull{Reasons: []Subject{}}
+		err := row.Scan(&p.Repo, &p.Path, &p.Number, &p.Title, &p.Status, &p.Files)
+		return p, err
+	})
+	if err != nil || len(out) == 0 {
+		return []Pull{}, err
 	}
-	return out, err
+	return out, q.reasons(ctx, out)
 }

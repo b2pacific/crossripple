@@ -115,9 +115,8 @@ type state struct {
 	Issues   map[int]issue     `json:"issues"`
 	Comments map[int64]comment `json:"comments"` // in the discussion
 	Reviews  map[int64]comment `json:"reviews"`  // on lines of code
-	// Files are the ones that a pull request changes. If it is not here, nobody
-	// asked yet.
-	Files map[int][]string `json:"files"`
+	// Changes are the ones of pull requests. If one is not here, nobody asked yet.
+	Changes map[int]change `json:"changes"`
 }
 
 var name = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
@@ -135,8 +134,8 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 		st = state{Issues: map[int]issue{}, Comments: map[int64]comment{}, Reviews: map[int64]comment{}}
 	}
 
-	if st.Files == nil {
-		st.Files = map[int][]string{}
+	if st.Changes == nil {
+		st.Changes = map[int]change{}
 	}
 
 	var issues []issue
@@ -155,7 +154,7 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	}
 	for _, i := range issues {
 		st.Issues[i.Number] = i
-		delete(st.Files, i.Number) // there can be new commits
+		delete(st.Changes, i.Number) // there can be new commits
 	}
 	for _, x := range comments {
 		st.Comments[x.ID] = x
@@ -169,20 +168,20 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	if c.Token != "" {
 		var ask []int
 		for n, i := range st.Issues {
-			if _, ok := st.Files[n]; !ok && i.changes() {
+			if _, ok := st.Changes[n]; !ok && i.changes() {
 				ask = append(ask, n)
 			}
 		}
 		slices.Sort(ask)
-		files, err := c.changed(ctx, repo, ask)
+		changes, err := c.changed(ctx, repo, ask)
 		if err != nil {
 			return "", nil, err
 		}
-		maps.Copy(st.Files, files)
+		maps.Copy(st.Changes, changes)
 	}
 
 	root = remote.Texts(dir)
-	threads, texts := st.texts()
+	threads, texts := st.texts(repo)
 	if err := remote.Write(root, texts); err != nil {
 		return "", nil, err
 	}

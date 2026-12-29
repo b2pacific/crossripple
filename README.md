@@ -42,6 +42,7 @@ make db build
 ./bin/crossripple index ~/wiki handbook     # a folder with documents, and a name for it
 
 ./bin/crossripple impact "GET /orders/{id}"
+./bin/crossripple about PAY-12             # pull requests, pages and code for an issue
 ./bin/crossripple map                      # which service needs which
 ./bin/crossripple lost                     # calls for which no endpoint was found
 ./bin/crossripple search "where is the shipping cost calculated"
@@ -140,13 +141,36 @@ They work like GitHub: the first run reads everything, later ones what is new, a
 - Jira comments made by apps are left out. Attachments, whiteboards and archived pages are not read. In Notion, open comments on a page are read when the page itself changed, and those on a single paragraph are not.
 - `index -full` reads everything again, for changes that a service does not report.
 
+### What belongs together
+
+Issues, pull requests, pages, documents and code name each other: by a key such as `PAY-12`, by a number such as `#12`, or by a link. `about` follows these names in both directions, whatever the source:
+
+```console
+$ crossripple about PAY-12
+PAY-12 Refunds fail twice (Done)
+  jira/PAY/issues/PAY-12.md:1
+
+It names:
+  confluence/ENG/pages/11.md:1  Refund policy
+
+It is named by:
+  acme/orders/pulls/7.md:1  acme/orders#7 Retry refunds (Merged 2026-01-05)
+    changes api/refund.go
+  orders/api/refund.go:3  giveBack
+```
+
+- It takes a key, `acme/orders#7`, the address of an issue or a page, or the place of any file, such as `handbook/refunds.docx`.
+- `impact` shows the issues and pages behind each pull request, so the way from a function to the reason for it is one step.
+- The name of the branch counts too, as in `fix/pay-12-retry`. GitHub gives it only with a token.
+- A name that only looks like a key is not shown, unless you ask for it. Commit messages are not read, and neither are the short links of Confluence (`/wiki/x/…`).
+
 ### For coding agents
 
 ```sh
 claude mcp add crossripple -- /path/to/crossripple mcp
 ```
 
-Any other MCP client can start `crossripple mcp` too, or connect to `/mcp` of the server. The tools are `impact`, `contract`, `search`, `find_symbol`, `read_file`, `service_map`, `lost_calls` and `list_repos`. All of them only read.
+Any other MCP client can start `crossripple mcp` too, or connect to `/mcp` of the server. The tools are `impact`, `about`, `contract`, `search`, `find_symbol`, `read_file`, `service_map`, `lost_calls` and `list_repos`. All of them only read.
 
 ### Search by meaning
 

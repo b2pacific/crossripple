@@ -156,7 +156,8 @@ func (st *state) texts() (threads []index.Thread, texts map[string]string) {
 				fmt.Fprintf(&b, "\n## %s, %s\n\n%s\n", cmp.Or(remote.Line(s.By), "someone"), remote.Day(s.Created), text)
 			}
 		}
-		t := index.Thread{Path: "pages/" + id + ".md", Page: true}
+		// The text of Notion has the addresses of pages in its tags.
+		t := index.Thread{Path: "pages/" + id + ".md", Page: true, Key: "notion:" + strings.ReplaceAll(id, "-", ""), Title: title(p), Hidden: html.UnescapeString(p.Text)}
 		threads = append(threads, t)
 		texts[t.Path] = b.String()
 	}

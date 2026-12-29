@@ -50,7 +50,20 @@ function showImpact(im) {
   if (im.documents.length) $('answer').append(el('h2', {}, 'Documents that speak of it'));
   for (const d of im.documents) $('answer').append(el('div', { class: 'step' }, el('strong', {}, d.title || d.path), el('div', {}, place(d)), el('div', { class: 'why' }, 'names ' + d.about)));
   if (im.pulls.length) $('answer').append(el('h2', {}, 'The last pull requests that touch the same files'));
-  for (const p of im.pulls) $('answer').append(el('div', { class: 'step' }, el('strong', {}, p.title), el('span', { class: 'badge' }, p.status), el('div', {}, place({ ...p, line: 1 })), el('div', { class: 'why' }, p.files.join(', '))));
+  for (const p of im.pulls) $('answer').append(el('div', { class: 'step' }, el('strong', {}, p.title), el('span', { class: 'badge' }, p.status), el('div', {}, place({ ...p, line: 1 })), el('div', { class: 'why' }, p.files.join(', ')), ...p.reasons.map(s => el('div', { class: 'why' }, 'for ' + subject(s) + ' ', place(s)))));
+}
+
+// The keys of pages are numbers that nobody knows.
+const subject = s => ((s.key && !s.key.includes(':') ? s.key + ' ' : '') + s.title).trim() + (s.status ? ` (${s.status})` : '');
+
+function showAbout(a) {
+  const row = s => $('answer').append(el('div', { class: 'step' }, el('strong', {}, subject(s) || s.path), el('div', {}, place(s)), el('div', { class: 'why' }, s.files ? 'changes ' + s.files.join(', ') : '')));
+  if (a.path) row(a); else $('note').textContent = a.key + ' is not in the index itself, but it is named there.';
+  for (const [title, all] of [['It names', a.names], ['It is named by', a.named_by]]) {
+    if (all.length) $('answer').append(el('h2', {}, title));
+    all.forEach(row);
+  }
+  if (a.cut) $('note').textContent += ' The list is cut, there is more.';
 }
 
 function showHits(r) {
@@ -67,8 +80,8 @@ $('ask').addEventListener('submit', async e => {
   if (!q) return;
   try {
     const mode = $('mode').value;
-    const r = await (mode === 'impact' ? get(mode, { q }) : get('search', mode === 'search' ? { q } : { q, only: mode }));
-    mode === 'impact' ? showImpact(r) : showHits(r);
+    const r = await (mode === 'impact' || mode === 'about' ? get(mode, { q }) : get('search', mode === 'search' ? { q } : { q, only: mode }));
+    mode === 'impact' ? showImpact(r) : mode === 'about' ? showAbout(r) : showHits(r);
   } catch (err) { $('note').textContent = err.message; }
 });
 

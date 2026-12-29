@@ -8,10 +8,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -102,12 +104,30 @@ func talk(b *strings.Builder, all []said, read func(string) string) {
 	}
 }
 
+var address = regexp.MustCompile(`\bhref="([^"]+)"`)
+
+// links are the addresses in a text and its comments, one on each line. The text
+// file has only the words that are linked.
+func links(text string, all []said) string {
+	var out []string
+	add := func(s string) {
+		for _, m := range address.FindAllStringSubmatch(s, -1) {
+			out = append(out, html.UnescapeString(m[1]))
+		}
+	}
+	add(text)
+	for _, s := range all {
+		add(s.HTML)
+	}
+	return strings.Join(out, "\n")
+}
+
 func someone(name string) string {
 	return cmp.Or(remote.Line(name), "someone") // the account was deleted
 }
 
-func plain(html string) string {
-	text, err := document.HTML(html)
+func plain(s string) string {
+	text, err := document.HTML(s)
 	if err != nil {
 		return ""
 	}

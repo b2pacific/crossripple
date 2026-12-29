@@ -286,7 +286,7 @@ func (c *Client) write(known map[string]issue) (threads []index.Thread, texts ma
 			b.WriteString("\n" + text + "\n")
 		}
 		talk(&b, i.Said, plain)
-		t := index.Thread{Path: "issues/" + i.Key + ".md"}
+		t := index.Thread{Path: "issues/" + i.Key + ".md", Key: i.Key, Title: titles[i.Key], Status: i.Fields.Status.Name, Hidden: links(i.HTML, i.Said)}
 		threads = append(threads, t)
 		texts[t.Path] = b.String()
 	}

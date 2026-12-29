@@ -93,8 +93,18 @@ CREATE TABLE pull (
 CREATE INDEX pull_file ON pull (file_id);
 CREATE INDEX pull_paths ON pull USING gin (paths);
 
--- What a document names: an endpoint, or a name that a function, a topic or a
--- gRPC method can have. It is compared with the code when a question comes.
+-- An issue, a pull request or a page, which other files can name by its key.
+CREATE TABLE subject (
+  file_id bigint NOT NULL REFERENCES file ON DELETE CASCADE,
+  key     text NOT NULL,                -- such as PAY-12 or acme/orders#12
+  title   text NOT NULL,
+  status  text NOT NULL
+);
+CREATE INDEX subject_file ON subject (file_id);
+CREATE INDEX subject_key ON subject (lower(key));
+
+-- What a document names: an endpoint, a name that a function, a topic or a gRPC
+-- method can have, or, also in code, the key of a subject in small letters. It is compared with the code when a question comes.
 CREATE TABLE mention (
   file_id bigint NOT NULL REFERENCES file ON DELETE CASCADE,
   repo_id bigint NOT NULL REFERENCES repo ON DELETE CASCADE,
