@@ -43,6 +43,8 @@ func TestPulls(t *testing.T) {
 	texts["issues/14.md"] = "# Slow\n" + strings.Repeat("\n## ann\n\nThe warehouse is slow.\n", 5)
 	add("issues/15.md", nil)
 	texts["issues/15.md"] = "# Else\n\nSomebody painted the old warehouse in a colour that nobody else in the whole town would like to see.\n"
+	add("issues/16.md", nil)
+	texts["issues/16.md"] = "# Hours\n\n## wen-long, 2026-01-02\n\nYes.\n\n## ann, 2026-01-03\n\nA delivery takes very long on Sundays.\n"
 	storetest.Write(t, root, texts)
 	run := func(name, remote string) *index.Result {
 		t.Helper()
@@ -54,7 +56,7 @@ func TestPulls(t *testing.T) {
 	}
 	run("acme/orders", "acme/Orders")
 	run("else/orders", "else/orders") // another project with the same paths
-	if res := run("acme/orders", "acme/orders"); res.Changed != 0 || res.Files != 15 {
+	if res := run("acme/orders", "acme/orders"); res.Changed != 0 || res.Files != 16 {
 		t.Errorf("%+v", res)
 	}
 
@@ -84,6 +86,13 @@ func TestPulls(t *testing.T) {
 	}
 	if got := pulls(q, "other"); got != "acme/orders 1 [api/other.go]" {
 		t.Error(got)
+	}
+
+	// The name of an author is not the subject, but it can be found.
+	for text, want := range map[string]string{"how long is a delivery": "Hours > ann, 2026-01-03", "what did wen-long say": "Hours > wen-long, 2026-01-02"} {
+		if hits, _, err := q.Search(t.Context(), text, 1); err != nil || len(hits) != 1 || hits[0].Title != want {
+			t.Errorf("%s: %+v %v", text, hits, err)
+		}
 	}
 
 	// A long discussion does not hide the others, but nothing is lost.

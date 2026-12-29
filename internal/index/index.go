@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "9"
+const version = "10"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -608,7 +608,11 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 				sym = &v
 			}
 			seen := Seen(f.path, c.Title, c.Text)
-			chunkRows = append(chunkRows, []any{id, repo, sym, c.Title, c.Start, c.End, c.Text, sum(seen), !chunk.Noise(c.Text), f.doc, strings.Join(chunk.Words(f.path+" "+c.Title), " "), strings.Join(chunk.Words(c.Text), " ")})
+			heading := c.Title
+			if f.thread { // who wrote a comment is not what it is about
+				heading = author.ReplaceAllString(heading, "")
+			}
+			chunkRows = append(chunkRows, []any{id, repo, sym, c.Title, c.Start, c.End, c.Text, sum(seen), !chunk.Noise(c.Text), f.doc, strings.Join(chunk.Words(f.path+" "+heading), " "), strings.Join(chunk.Words(c.Text), " ")})
 		}
 	}
 	for _, t := range []struct {
@@ -642,6 +646,8 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 	}
 	return err
 }
+
+var author = regexp.MustCompile(` > [^>]*, \d{4}-\d\d-\d\d`)
 
 // Seen is the text that a model gets for a piece of a file.
 func Seen(path, title, text string) string {
