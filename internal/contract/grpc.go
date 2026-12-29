@@ -35,6 +35,7 @@ func grpcLinks(f *source.File) []Link {
 		return nil
 	}
 	var out []Link
+	fields := clientFields(f)
 	add := func(l Link, line, symbol int) {
 		l.Line = line
 		if symbol >= 0 {
@@ -71,9 +72,10 @@ func grpcLinks(f *source.File) []Link {
 				on = v.Call
 			}
 		}
-		s := client(f, on, 0)
+		s := client(f, fields, on, 0)
 		if s == "" {
-			s = declared(f, c.Receiver)
+			_, last := cut(c.Receiver)
+			s = fields[last]
 		}
 		if s != "" && !strings.HasPrefix(c.Name, "with") && !javaStub.MatchString(c.Name) {
 			add(grpcLink(Uses, s, strings.TrimSuffix(c.Name, "Async")), c.Line, c.Symbol)
@@ -99,7 +101,7 @@ func grpcLinks(f *source.File) []Link {
 }
 
 // client is the name of the service if a call makes a client of one.
-func client(f *source.File, call, depth int) string {
+func client(f *source.File, fields map[string]string, call, depth int) string {
 	if call < 0 || depth > 3 {
 		return ""
 	}
@@ -124,9 +126,10 @@ func client(f *source.File, call, depth int) string {
 				on = v.Call
 			}
 			if on < 0 {
-				return declared(f, c.Receiver)
+				_, last := cut(c.Receiver)
+				return fields[last]
 			}
-			return client(f, on, depth+1)
+			return client(f, fields, on, depth+1)
 		}
 	case "csharp":
 		if m := netClient.FindStringSubmatch(c.Name); m != nil && strings.Contains(f.Text, m[1]+"."+m[1]+"Client") {
@@ -146,24 +149,30 @@ var types = map[string]*regexp.Regexp{
 	"csharp": regexp.MustCompile(`(\w+)\.(\w+)Client\s+(\w+)`),
 }
 
-// declared is the service of a field or parameter whose type is a client.
-func declared(f *source.File, receiver string) string {
-	_, name := cut(receiver)
+// clientFields are the services of the fields and parameters whose type is a
+// client, by their names. If a name is there twice, the first one counts.
+func clientFields(f *source.File) map[string]string {
+	out := map[string]string{}
 	re := types[f.Lang]
-	if re == nil || name == "" || !strings.Contains(f.Text, name) {
-		return ""
+	if re == nil {
+		return out
 	}
 	for _, m := range re.FindAllStringSubmatch(f.Text, -1) {
-		switch {
-		case f.Lang == "go" && m[1] == name:
-			return m[2]
-		case f.Lang == "java" && m[2] == name:
-			return m[1]
-		case f.Lang == "csharp" && m[3] == name && m[1] == m[2]:
-			return m[1]
+		name, service := m[1], m[2] // Go
+		switch f.Lang {
+		case "java":
+			name, service = m[2], m[1]
+		case "csharp":
+			if m[1] != m[2] {
+				continue
+			}
+			name = m[3]
+		}
+		if _, ok := out[name]; !ok {
+			out[name] = service
 		}
 	}
-	return ""
+	return out
 }
 
 // Proto reads the methods of a .proto file.

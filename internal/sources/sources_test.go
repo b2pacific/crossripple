@@ -14,14 +14,14 @@ import (
 func TestParse(t *testing.T) {
 	t.Setenv("HOME", "/home/ann")
 	for from, want := range map[string]Source{
-		"jira:pay": {"jira/PAY", "jira", "PAY"},
-		"drive:https://drive.google.com/drive/folders/1Ab_c?usp=sharing": {"drive/1Ab_c", "drive", "1Ab_c"},
-		"slack:#payments":       {"slack/payments", "slack", "payments"},
-		"github:acme/orders":    {"acme/orders", "github", "acme/orders"},
-		"commits:~/code/orders": {"commits/orders", "commits", "/home/ann/code/orders"},
-		"~/wiki":                {"wiki", "", "/home/ann/wiki"},
-		"../x:y":                {"x:y", "", "/x:y"},
-		"/srv/docs/":            {"docs", "", "/srv/docs"},
+		"jira:pay": {"jira/PAY", "jira", "PAY", false},
+		"drive:https://drive.google.com/drive/folders/1Ab_c?usp=sharing": {"drive/1Ab_c", "drive", "1Ab_c", false},
+		"slack:#payments":       {"slack/payments", "slack", "payments", false},
+		"github:acme/orders":    {"acme/orders", "github", "acme/orders", false},
+		"commits:~/code/orders": {"commits/orders", "commits", "/home/ann/code/orders", false},
+		"~/wiki":                {"wiki", "", "/home/ann/wiki", false},
+		"../x:y":                {"x:y", "", "/x:y", false},
+		"/srv/docs/":            {"docs", "", "/srv/docs", false},
 	} {
 		if got, err := Parse(from, "", "/etc"); err != nil || got != want {
 			t.Errorf("%s: %+v %v", from, got, err)

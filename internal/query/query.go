@@ -92,7 +92,9 @@ func (q Reader) Search(ctx context.Context, text string, n int) (hits []Hit, sem
 	}
 	lists := [][]int64{words, names}
 	if q.Embed != nil {
-		vs, err := q.Embed.Vectors(ctx, q.Embed.QueryPrefix, []string{text})
+		wait, cancel := context.WithTimeout(ctx, q.Embed.Wait)
+		vs, err := q.Embed.Vectors(wait, q.Embed.QueryPrefix, []string{text})
+		cancel()
 		if err == nil { // a server that is not there must not stop the search
 			near, err := q.byVector(ctx, vs[0], 60)
 			if err != nil {
