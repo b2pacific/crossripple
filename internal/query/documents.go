@@ -35,6 +35,13 @@ func (q Reader) documents(ctx context.Context, im *Impact, roots []*Link) ([]Doc
 	var names, owners, abouts []string // of functions, with their repository
 	crossed := make([]bool, len(im.Steps))
 	for i, s := range im.Steps {
+		if s.From < 0 && s.Depth > 0 {
+			// It only uses a contract that nothing here provides. That one changes,
+			// and not the function.
+			crossed[i] = true
+			links = append(links, linkOf(s.Via))
+			continue
+		}
 		if s.From >= 0 {
 			crossed[i] = crossed[s.From] || s.Via != ""
 		}

@@ -25,7 +25,7 @@ const mostPulls = 5
 func (q Reader) pulls(ctx context.Context, im *Impact, commits bool) ([]Pull, error) {
 	var repos, paths []string
 	for _, s := range im.Steps {
-		if s.From < 0 {
+		if s.From < 0 && s.Depth == 0 {
 			repos, paths = append(repos, s.Repo), append(paths, s.Path)
 		}
 	}

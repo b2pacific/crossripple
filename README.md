@@ -49,7 +49,7 @@ make db build
 ./bin/crossripple serve                    # http://127.0.0.1:8080
 ```
 
-Run `index` again after changes. It reads only the files that changed.
+Run `index` again after changes. It reads only the files that changed. A repository has the name of its folder; if two folders have the same name, put another one behind the path.
 
 ### Before you merge
 

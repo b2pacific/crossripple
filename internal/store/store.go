@@ -16,7 +16,7 @@ import (
 var schema string
 
 // version of the tables. The index can be made again at any time, so there are
-// no migrations: if the version is another one, the tables are made new.
+// no migrations: if the version is an older one, the tables are made new.
 const version = 6
 
 // space is the schema that holds the tables. Nothing else in the database is
@@ -106,6 +106,9 @@ func (s *Store) setup(ctx context.Context) error {
 		err := tx.QueryRow(ctx, `SELECT coalesce((SELECT obj_description(oid, 'pg_namespace')::int FROM pg_namespace WHERE nspname = $1), 0)`, space).Scan(&have)
 		if err != nil || have == version {
 			return err
+		}
+		if have > version {
+			return fmt.Errorf("a newer crossripple made this index (version %d, this one knows %d), so this program must be updated", have, version)
 		}
 		_, err = tx.Exec(ctx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %[1]s CASCADE; CREATE SCHEMA %[1]s; COMMENT ON SCHEMA %[1]s IS '%[2]d'; SET LOCAL search_path = %[1]s, public;`, space, version)+schema)
 		return err

@@ -452,13 +452,30 @@ func findServices(repo string, paths []string) func(string) string {
 			has[path.Dir(p)] = true
 		}
 	}
+	program := func(d string) string {
+		for slices.Contains([]string{"src", "app", "server", "backend"}, path.Base(d)) && path.Dir(d) != "." {
+			d = path.Dir(d)
+		}
+		return d
+	}
+	// The folder of each name, or "" if more have it, such as orders/api and
+	// users/api. These are named by their whole path.
+	at := map[string]string{}
+	for d := range has {
+		d = program(d)
+		if o, ok := at[path.Base(d)]; ok && o != d {
+			at[path.Base(d)] = ""
+		} else {
+			at[path.Base(d)] = d
+		}
+	}
 	return func(p string) string {
 		for d := path.Dir(p); d != "."; d = path.Dir(d) {
 			if !has[d] {
 				continue
 			}
-			for slices.Contains([]string{"src", "app", "server", "backend"}, path.Base(d)) && path.Dir(d) != "." {
-				d = path.Dir(d)
+			if d = program(d); at[path.Base(d)] == "" {
+				return d
 			}
 			return path.Base(d)
 		}

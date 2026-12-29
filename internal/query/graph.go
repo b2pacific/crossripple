@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -24,6 +25,8 @@ type Place struct {
 	Test    bool   `json:"test,omitempty"`
 	symbol  int64
 }
+
+var dashes = strings.NewReplacer("-", "", "_", "", "/", "")
 
 // A Link is a place with its role in a contract.
 type Link struct {
@@ -136,7 +139,7 @@ func plain(s string) string {
 		return s
 	}
 	s, _, _ = strings.Cut(s, ".")
-	s = strings.NewReplacer("-", "", "_", "").Replace(s)
+	s = dashes.Replace(s)
 	for _, end := range []string{"host", "addr", "url", "upstream", "service", "svc", "api", "server", "backend"} {
 		if t := strings.TrimSuffix(s, end); t != "" {
 			s = t
@@ -152,26 +155,59 @@ func named(service, host string) bool {
 	return s == host || len(host) > 3 && strings.HasSuffix(s, host)
 }
 
-func (g *Graph) join() {
-	services := map[string]bool{}
-	// A provider can only fit if the last part of its path does.
-	byEnd := map[string][]*Link{}
-	var routes []*Link
-	end := func(l contract.Link) string {
-		if l.Kind == contract.HTTP {
-			return l.Kind + l.Path[strings.LastIndexByte(l.Path, '/')+1:]
-		}
+var (
+	general  = regexp.MustCompile(`^(api|app|www)\.[^.]+\.`)
+	internal = regexp.MustCompile(`\.(svc|local|internal|lan|corp)\b`)
+)
+
+// vague says whether a host, such as api.stripe.com, can be a public one that
+// only looks like a service with the name "api".
+func vague(host string) bool { return general.MatchString(host) && !internal.MatchString(host) }
+
+// anyEnd has all providers whose path ends with a parameter.
+const anyEnd = contract.HTTP + "{}"
+
+// end is the last part of the path of a provider that is known, with the
+// parameters after it: "orders/{}" for "/v1/orders/{}". A use can only fit if it
+// has the same part at the same place.
+func end(l contract.Link) string {
+	if l.Kind != contract.HTTP {
 		s, _, _ := strings.Cut(l.Key, "/")
 		return l.Kind + s
 	}
-	ends := func(l contract.Link) []string {
-		if l.Kind != contract.HTTP {
-			return []string{end(l)}
-		}
-		all := []string{end(l), contract.HTTP + "{}", contract.HTTP}
-		slices.Sort(all)
-		return slices.Compact(all)
+	p := l.Path
+	for strings.HasSuffix(p, "/{}") {
+		p = strings.TrimSuffix(p, "/{}")
 	}
+	if p == "" {
+		return l.Kind
+	}
+	return l.Kind + l.Path[strings.LastIndexByte(p, '/')+1:]
+}
+
+// ends are the ends of all providers that a use can fit to.
+func ends(l contract.Link) []string {
+	if l.Kind != contract.HTTP {
+		return []string{end(l)}
+	}
+	// Below a base that is not known, a parameter of the use can be any part.
+	if l.Open && strings.HasSuffix(l.Path, "/{}/{}") {
+		return []string{l.Kind, anyEnd}
+	}
+	all := []string{l.Kind}
+	parts := strings.Split(strings.Trim(l.Path, "/"), "/")
+	for i, p := range parts {
+		if p != "" && p != "{}" {
+			all = append(all, l.Kind+p+strings.Repeat("/{}", len(parts)-1-i))
+		}
+	}
+	return all
+}
+
+func (g *Graph) join() {
+	services := map[string]bool{}
+	byEnd := map[string][]*Link{}
+	var routes []*Link
 	for _, l := range g.Links {
 		services[plain(l.Service)] = true
 		services[plain(l.Repo)] = true
@@ -180,7 +216,11 @@ func (g *Graph) join() {
 		}
 		switch contract.Role(l.Role) {
 		case contract.Provides:
-			byEnd[end(l.c)] = append(byEnd[end(l.c)], l)
+			e := end(l.c)
+			byEnd[e] = append(byEnd[e], l)
+			if strings.HasSuffix(e, "/{}") {
+				byEnd[anyEnd] = append(byEnd[anyEnd], l)
+			}
 		case contract.Routes:
 			routes = append(routes, l)
 		}
@@ -224,6 +264,8 @@ func (g *Graph) join() {
 					}
 					m := Match{Use: u, Provider: p, Sure: min(sure, most), Why: why + how, via: via}
 					switch {
+					case right && vague(c.Host):
+						m.Sure, m.Why = m.Sure*0.6, m.Why+", but the address can be a public one"
 					case right:
 						m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
 					case host != "" && known(host):
@@ -283,7 +325,7 @@ func (g *Graph) join() {
 			}
 		}
 		if len(found) == 0 && u.Rule != contract.Address {
-			g.Lost = append(g.Lost, u)
+			g.Lost = append(g.Lost, u) // also with a public address, as it can be our own
 		}
 		for _, m := range found {
 			g.Matches = append(g.Matches, m)
@@ -340,7 +382,7 @@ func (g *Graph) Services() []Edge {
 	// that sends requests there, or a call that no endpoint was found for.
 	for _, l := range g.Links {
 		route := l.Role == string(contract.Routes)
-		if l.Kind != contract.HTTP || l.Host == "" || !route && (l.Role != string(contract.Uses) || len(g.providers[l]) > 0) {
+		if l.Kind != contract.HTTP || l.Host == "" || !route && (l.Role != string(contract.Uses) || len(g.providers[l]) > 0 || vague(l.Host)) {
 			continue
 		}
 		var to *Link
@@ -470,21 +512,22 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 	seen := map[string]bool{}
 	add := func(s Step) {
 		key := fmt.Sprint(s.Repo, s.Path, s.symbol)
-		if s.symbol == 0 {
-			key += fmt.Sprint(":", s.Line)
-		}
-		if seen[key] {
+		line := key + fmt.Sprint(":", s.Line)
+		// A change can begin at more lines of one function, as it can answer more
+		// endpoints.
+		if seen[line] || seen[key] && s.symbol != 0 && s.Depth > 0 {
 			return
 		}
-		if len(im.Steps) >= most {
+		if len(im.Steps) >= most || s.From >= 0 && (s.Depth > 8 || im.Steps[s.From].Sure < 0.2) {
 			im.Cut = true
 			return
 		}
-		seen[key] = true
+		seen[key], seen[line] = true, true
 		im.Steps = append(im.Steps, s)
 	}
 	var roots []*Link
-	for _, l := range g.Find(what) {
+	links := g.Find(what)
+	for _, l := range links {
 		if l.Role == string(contract.Provides) && !l.Test && (repo == "" || l.Repo == repo) && !strings.HasSuffix(l.Key, "/*") {
 			roots = append(roots, l)
 		}
@@ -501,8 +544,15 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 		if err != nil {
 			return nil, err
 		}
+		im.Cut = len(found) == mostSymbols
 		for _, s := range found {
 			add(Step{Place: s.Place, From: -1, Why: "the change", Sure: 1})
+		}
+		// What provides it may not be in the index, such as the writer of a topic.
+		for _, l := range links {
+			if repo == "" && l.Role == string(contract.Uses) && !l.Test {
+				add(Step{Place: l.Place, From: -1, Via: l.Key, Why: "uses " + l.Key + ", but no provider was found", Sure: 1, Depth: 1})
+			}
 		}
 	}
 	if len(im.Steps) == 0 {
@@ -510,9 +560,6 @@ func (q Reader) impact(ctx context.Context, repo, what string, start []Symbol) (
 	}
 	for i := 0; i < len(im.Steps); i++ {
 		s := im.Steps[i]
-		if s.Depth >= 8 || s.Sure < 0.2 {
-			continue
-		}
 		links := g.bySymbol[s.symbol]
 		if s.symbol == 0 || s.Depth == 0 && contractOnly {
 			links = slices.DeleteFunc(slices.Clone(roots), func(l *Link) bool { return l.Place != s.Place })
@@ -639,12 +686,14 @@ type Symbol struct {
 	End       int    `json:"end"`
 }
 
+const mostSymbols = 50
+
 // Symbols finds functions and classes by their name, with or without the class.
 func (q Reader) Symbols(ctx context.Context, repo, name string) ([]Symbol, error) {
 	rows, err := q.Store.Query(ctx, `SELECT s.id, r.name, f.service, f.path, s.start_line, s.full_name, f.test, s.kind, s.signature, s.end_line
 		FROM symbol s JOIN file f ON f.id = s.file_id JOIN repo r ON r.id = s.repo_id
 		WHERE lower(s.name) = lower($1) AND ($2 = '' OR s.full_name = $2 OR s.full_name LIKE '%.' || $2) AND ($3 = '' OR r.name = $3) AND ($4::text[] IS NULL OR r.name = ANY($4))
-		ORDER BY s.name = $1 DESC, f.test, r.name, f.path, s.start_line LIMIT 50`, name[strings.LastIndexByte(name, '.')+1:], dotted(name), repo, q.Repos)
+		ORDER BY s.name = $1 DESC, f.test, r.name, f.path, s.start_line LIMIT $5`, name[strings.LastIndexByte(name, '.')+1:], dotted(name), repo, q.Repos, mostSymbols)
 	if err != nil {
 		return nil, err
 	}
@@ -663,6 +712,8 @@ func dotted(name string) string {
 	return ""
 }
 
+var parent = regexp.MustCompile(`^super(\(.*\))?$`)
+
 type caller struct {
 	Place
 	sure float64
@@ -677,7 +728,7 @@ func (q Reader) callers(ctx context.Context, p Place) ([]caller, error) {
 		SELECT r.name, f.service, f.path, c.line, s.full_name, f.test, s.id, c.receiver, f.id = t.file_id, others.n, t.full_name, t.kind,
 			regexp_replace(f.path, '[^/]*$', '') = (SELECT regexp_replace(path, '[^/]*$', '') FROM file WHERE id = t.file_id)
 		FROM target t, others, call c JOIN symbol s ON s.id = c.symbol_id JOIN file f ON f.id = c.file_id JOIN repo r ON r.id = f.repo_id
-		WHERE c.name = t.name AND f.repo_id = t.repo_id AND s.id <> t.id AND NOT f.test ORDER BY f.path, c.line LIMIT 500`, p.symbol)
+		WHERE c.name = t.name AND f.repo_id = t.repo_id AND s.id <> t.id AND NOT f.test ORDER BY f.path, c.line`, p.symbol)
 	if err != nil {
 		return nil, err
 	}
@@ -697,7 +748,10 @@ func (q Reader) callers(ctx context.Context, p Place) ([]caller, error) {
 		if caller, _, ok := cutLast(c.Symbol); ok && owner != "" && sameFolder && strings.Contains("."+caller+".", "."+owner+".") && len(last) <= 3 {
 			self, sameFile = true, true // a method in Go calls another one of its type
 		}
-		low := strings.ToLower(owner)
+		last, low := dashes.Replace(last), strings.ToLower(dashes.Replace(owner)) // order_cache is an OrderCache
+		if parent.MatchString(receiver) {
+			last = "" // super(BigHead, self) is the parent of BigHead, and not a Head
+		}
 		switch {
 		case self && sameFile:
 			c.sure, c.why = 1, "calls it"

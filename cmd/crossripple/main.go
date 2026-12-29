@@ -76,8 +76,8 @@ and what the documents say about it.
   crossripple serve               a web page, a JSON API and MCP on ADDR
   crossripple mcp                 MCP on standard input and output, for one agent
 
-Flags stand before the arguments: -repo NAME for one repository, -json for
-programs, -n for the number of results.
+Flags stand before the arguments: -repo NAME for one repository (for impact, the
+one that changes), -json for programs, -n for the number of results.
 
 Settings: DATABASE_URL, EMBED_URL, EMBED_MODEL, EMBED_KEY, EMBED_PAUSE,
 GITHUB_TOKEN, GITHUB_API_URL, ATLASSIAN_URL, ATLASSIAN_EMAIL, ATLASSIAN_TOKEN,
@@ -143,7 +143,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 	defer s.Close()
 	client := embed.New(env("EMBED_URL", "http://127.0.0.1:11434/v1"), os.Getenv("EMBED_MODEL"), os.Getenv("EMBED_KEY"))
 	q := query.Reader{Store: s, Embed: client}
-	if *repo != "" {
+	// How a repository hangs together with others is only known with all of them.
+	if *repo != "" && !slices.Contains([]string{"impact", "map", "lost"}, args[0]) {
 		q = q.Within([]string{*repo})
 	}
 	show := func(v any, text func()) error {
@@ -235,7 +236,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		if err := need(1, "an endpoint, a topic or a function"); err != nil {
 			return err
 		}
-		im, err := q.Impact(ctx, "", strings.Join(rest, " "))
+		im, err := q.Impact(ctx, *repo, strings.Join(rest, " "))
 		if err != nil {
 			return err
 		}
@@ -255,14 +256,14 @@ func run(ctx context.Context, args []string, in io.Reader, out, log io.Writer) e
 		return err
 	}
 	if args[0] == "lost" {
-		lost := slices.DeleteFunc(slices.Clone(g.Lost), func(l *query.Link) bool { return l.Test })
+		lost := slices.DeleteFunc(slices.Clone(g.Lost), func(l *query.Link) bool { return l.Test || *repo != "" && l.Repo != *repo })
 		return show(lost, func() {
 			for _, l := range lost {
 				fmt.Fprintf(out, "%-44s %s/%s:%d  %s\n", l.Key, l.Repo, l.Path, l.Line, l.Symbol)
 			}
 		})
 	}
-	edges := g.Services()
+	edges := slices.DeleteFunc(g.Services(), func(e query.Edge) bool { return *repo != "" && e.FromRepo != *repo && e.ToRepo != *repo })
 	return show(edges, func() {
 		for _, e := range edges {
 			fmt.Fprintf(out, "%s -> %s  %s, %.0f%% sure\n", e.From, e.To, e.Kind, 100*e.Sure)

@@ -82,12 +82,14 @@ type Source struct {
 	Name string // in the index
 	kind string // "" for a folder
 	what string
+	// chosen says that a person gave the name, and not the folder.
+	chosen bool
 }
 
 // Parse reads what a person writes for a source. If name is "", the source has
 // one of its own. A path begins at the folder dir.
 func Parse(from, name, dir string) (Source, error) {
-	s := Source{what: from}
+	s := Source{what: from, chosen: name != ""}
 	if kind, what, ok := strings.Cut(from, ":"); ok && remotes[kind] != nil {
 		s.kind, s.what = kind, what
 	}
@@ -147,6 +149,9 @@ func (s Source) Index(ctx context.Context, to *store.Store, rules contract.Rules
 
 func (s Source) read(ctx context.Context, to *store.Store, rules contract.Rules, full bool, log io.Writer) (*index.Result, error) {
 	if s.kind == "" {
+		if err := s.free(ctx, to, s.what); err != nil {
+			return nil, err
+		}
 		return index.Run(ctx, to, rules, s.Name, s.what)
 	}
 	root, threads, err := remotes[s.kind](ctx, s.what, full, log)
@@ -155,11 +160,35 @@ func (s Source) read(ctx context.Context, to *store.Store, rules contract.Rules,
 	}
 	switch s.kind {
 	case "commits":
+		if err := s.free(ctx, to, root); err != nil {
+			return nil, err
+		}
 		return index.Commits(ctx, to, rules, s.Name, root, s.what, threads)
 	case "github":
 		return index.Threads(ctx, to, rules, s.Name, root, s.what, threads)
 	}
 	return index.Threads(ctx, to, rules, s.Name, root, "", threads)
+}
+
+// free says whether the name of a folder can be used. Another folder with the
+// same name must not replace the first one, unless a person wants that. If the
+// first one is not there any more, it was moved.
+func (s Source) free(ctx context.Context, in *store.Store, root string) error {
+	if s.chosen {
+		return nil
+	}
+	root, err := filepath.EvalSymlinks(root) // as it is in the index
+	if err != nil {
+		return err
+	}
+	have, err := in.Repos(ctx, []string{s.Name})
+	if err != nil || len(have) == 0 || have[0].Root == root {
+		return err
+	}
+	if _, err := os.Stat(have[0].Root); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return fmt.Errorf("the name %q is taken by %s; give this one another name, or the same one to replace it", s.Name, have[0].Root)
 }
 
 // line is a source in a file: only the source, or also a name for it.
