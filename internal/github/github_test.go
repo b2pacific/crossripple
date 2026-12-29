@@ -57,7 +57,7 @@ func TestSync(t *testing.T) {
 		var files []string
 		for _, th := range threads {
 			files = append(files, th.Path)
-			if (th.Pull != nil) != (th.Path == "pulls/2.md") || th.Pull != nil && fmt.Sprint(*th.Pull) != "{2 Faster Merged 2026-01-05 [pay.go]}" {
+			if (th.Pull != nil) != (th.Path == "pulls/2.md") || th.Pull != nil && fmt.Sprint(*th.Pull) != "{false 2 Faster Merged 2026-01-05 [pay.go]}" {
 				t.Errorf("%+v", th)
 			}
 			if th.Path == "pulls/2.md" && fmt.Sprint(th.Key, " ", th.Title, " ", th.Status, " ", th.Hidden) != "a/b#2 Faster Merged 2026-01-05 FIX/PAY-7-X" {

@@ -27,12 +27,13 @@ import (
 	"github.com/b2pacific/crossripple/internal/chunk"
 	"github.com/b2pacific/crossripple/internal/contract"
 	"github.com/b2pacific/crossripple/internal/document"
+	"github.com/b2pacific/crossripple/internal/git"
 	"github.com/b2pacific/crossripple/internal/source"
 	"github.com/b2pacific/crossripple/internal/store"
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "12"
+const version = "13"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -81,6 +82,7 @@ func Files(ctx context.Context, s *store.Store, rules contract.Rules, name, root
 type Thread struct {
 	Path string
 	Page bool  // a document of its own, and not one text for each comment
+	Past bool  // it tells what was, so a change of the code does not make it wrong
 	Pull *Pull // or nil
 	// Key is the name by which others speak of it: PAY-12, acme/orders#12,
 	// confluence:123, notion:ID or slack:CHANNEL:TIME.
@@ -89,8 +91,10 @@ type Thread struct {
 	Hidden string
 }
 
-// A Pull is a pull request that changed files, or will.
+// A Pull is a pull request that changed files, or will. A commit is one too, and
+// its number is its time.
 type Pull struct {
+	Commit        bool
 	Number        int
 	Title, Status string
 	Files         []string // from the top of the repository
@@ -99,11 +103,32 @@ type Pull struct {
 // Threads is like Files for the discussions about the repository remote, which
 // is OWNER/NAME, or "" if they belong to none.
 func Threads(ctx context.Context, s *store.Store, rules contract.Rules, name, root, remote string, threads []Thread) (*Result, error) {
-	return run(ctx, s, rules, name, root, nil, &about{remote, threads})
+	remotes := []string{}
+	if remote != "" {
+		remotes = append(remotes, strings.ToLower(remote))
+	}
+	return run(ctx, s, rules, name, root, nil, &about{strings.ToLower(remote), remotes, "", threads})
+}
+
+// Commits is like Threads for the messages of commits in a clone, which belong to
+// the code there.
+func Commits(ctx context.Context, s *store.Store, rules contract.Rules, name, root, clone string, threads []Thread) (*Result, error) {
+	remotes, prefix := origin(ctx, clone)
+	home := ""
+	for _, n := range []string{"origin", "upstream"} { // the numbers of a fork are the ones of the other
+		if out, err := git.Run(ctx, clone, nil, "config", "--local", "--get", "remote."+n+".url"); err == nil {
+			if m := remote.FindStringSubmatch(strings.TrimSpace(string(out))); m != nil {
+				home = strings.ToLower(m[1])
+			}
+		}
+	}
+	return run(ctx, s, rules, name, root, nil, &about{home, remotes, prefix, threads})
 }
 
 type about struct {
-	remote  string
+	home    string   // the repository that a number such as #12 belongs to
+	remotes []string // of the code
+	prefix  string
 	threads []Thread
 }
 
@@ -119,10 +144,7 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 	known := map[string]Thread{}
 	if talk != nil {
 		files = []string{}
-		if talk.remote != "" {
-			home = strings.ToLower(talk.remote)
-			remotes = append(remotes, home)
-		}
+		home, remotes, prefix = talk.home, talk.remotes, talk.prefix
 		for _, t := range talk.threads {
 			files, known[t.Path] = append(files, t.Path), t
 		}
@@ -167,7 +189,7 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 					f.hash = sum(fmt.Sprintf("%s %q %q %q %q", f.hash, t.Key, t.Title, t.Status, t.Hidden))
 				}
 				if f.pull != nil {
-					f.hash = sum(fmt.Sprintf("%s %d %q %q %q", f.hash, f.pull.Number, f.pull.Title, f.pull.Status, f.pull.Files))
+					f.hash = sum(fmt.Sprintf("%s %t %d %q %q %q", f.hash, f.pull.Commit, f.pull.Number, f.pull.Title, f.pull.Status, f.pull.Files))
 				}
 				return all || had[f.path] != f.hash
 			})
@@ -205,7 +227,9 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 			case made:
 			case f.doc:
 				f.chunks = chunk.Document(f.text)
-				f.mentions = document.Mentions(f.text)
+				if !f.about.Past {
+					f.mentions = document.Mentions(f.text)
+				}
 			default:
 				f.chunks = chunk.File(f.path, f.text, f.code)
 			}
@@ -390,11 +414,11 @@ func list(ctx context.Context, root string, files []string) (all []string, plain
 
 var remote = regexp.MustCompile(`[/:]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?$`)
 
-// origin says where a clone came from, as OWNER/NAME, and which folder of it
+// origin says where a clone came from, as OWNER/NAME and as its folder, and which folder of it
 // root is. There can be more than one, as a fork has its own.
 func origin(ctx context.Context, root string) (remotes []string, prefix string) {
 	git := func(args ...string) string {
-		out, err := exec.CommandContext(ctx, "git", append([]string{"-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-C", root}, args...)...).Output() // #nosec G204 -- the user names the folder
+		out, err := git.Run(ctx, root, nil, args...)
 		if err != nil {
 			return ""
 		}
@@ -405,6 +429,11 @@ func origin(ctx context.Context, root string) (remotes []string, prefix string) 
 		if m := remote.FindStringSubmatch(l); m != nil {
 			remotes = append(remotes, strings.ToLower(m[1]))
 		}
+	}
+	// The folder of git itself joins the code with its commits, also if there is no
+	// remote or if the code is in another worktree.
+	if own := git("rev-parse", "--path-format=absolute", "--git-common-dir"); own != "" {
+		remotes = append(remotes, own)
 	}
 	slices.Sort(remotes)
 	return slices.Compact(remotes), git("rev-parse", "--show-prefix")
@@ -613,7 +642,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		}
 		fileRows = append(fileRows, []any{id, repo, f.path, f.hash, lang, f.service, isTest(f.path) && !f.converted, f.doc, f.thread})
 		if p := f.pull; p != nil {
-			pullRows = append(pullRows, []any{id, repo, p.Number, p.Title, p.Status, append([]string{}, p.Files...)})
+			pullRows = append(pullRows, []any{id, repo, p.Commit, p.Number, p.Title, p.Status, append([]string{}, p.Files...)})
 		}
 		if t := f.about; t.Key != "" {
 			subjectRows = append(subjectRows, []any{id, t.Key, t.Title, t.Status})
@@ -660,7 +689,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 		{"call", []string{"file_id", "symbol_id", "name", "receiver", "line"}, callRows},
 		{"link", []string{"file_id", "repo_id", "symbol_id", "symbol", "kind", "role", "key", "method", "path", "host", "open", "target", "line", "rule"}, linkRows},
 		{"mention", []string{"file_id", "repo_id", "kind", "key", "method", "path", "line", "title"}, mentionRows},
-		{"pull", []string{"file_id", "repo_id", "number", "title", "status", "paths"}, pullRows},
+		{"pull", []string{"file_id", "repo_id", "commit", "number", "title", "status", "paths"}, pullRows},
 		{"subject", []string{"file_id", "key", "title", "status"}, subjectRows},
 	} {
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, t.columns, pgx.CopyFromRows(t.rows)); err != nil {

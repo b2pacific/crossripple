@@ -4,32 +4,16 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"strconv"
 	"strings"
 
+	"github.com/b2pacific/crossripple/internal/git"
 	"github.com/b2pacific/crossripple/internal/index"
 )
-
-// git runs a command that only reads. Nothing that the configuration of the
-// repository names may run, so there are no checkouts and no filters.
-func git(ctx context.Context, root string, in io.Reader, args ...string) ([]byte, error) {
-	c := exec.CommandContext(ctx, "git", append([]string{"-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-C", root}, args...)...) // #nosec G204 -- the user names the folder and the commit
-	// A part of a clone must not get the rest from a server.
-	c.Env = append(os.Environ(), "GIT_NO_LAZY_FETCH=1")
-	c.Stdin = in
-	out, err := c.Output()
-	var e *exec.ExitError
-	if errors.As(err, &e) {
-		return nil, fmt.Errorf("git %s: %s", args[0], bytes.TrimSpace(e.Stderr))
-	}
-	return out, err
-}
 
 // baseOf is the commit at which the work in a folder began.
 func baseOf(ctx context.Context, root, name string) (string, error) {
@@ -38,12 +22,12 @@ func baseOf(ctx context.Context, root, name string) (string, error) {
 		names = []string{"origin/HEAD", "origin/main", "origin/master", "main", "master"}
 	}
 	for _, n := range names {
-		b, err := git(ctx, root, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", n+"^{commit}")
+		b, err := git.Run(ctx, root, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", n+"^{commit}")
 		if err != nil {
 			continue
 		}
 		commit := strings.TrimSpace(string(b))
-		if b, err = git(ctx, root, nil, "merge-base", commit, "HEAD"); err != nil {
+		if b, err = git.Run(ctx, root, nil, "merge-base", commit, "HEAD"); err != nil {
 			return "", fmt.Errorf("%s and HEAD have no commit in common; a clone that is not complete needs more of the history (fetch-depth: 0 in GitHub Actions)", n)
 		}
 		return strings.TrimSpace(string(b)), nil
@@ -57,7 +41,7 @@ func baseOf(ctx context.Context, root, name string) (string, error) {
 // checkout writes the files of a commit into an empty folder, as they are in
 // git. Links and files that the index leaves out for their size are not written.
 func checkout(ctx context.Context, root, commit, to string) ([]string, error) {
-	list, err := git(ctx, root, nil, "ls-tree", "-r", "-l", "-z", commit)
+	list, err := git.Run(ctx, root, nil, "ls-tree", "-r", "-l", "-z", commit)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +59,7 @@ func checkout(ctx context.Context, root, commit, to string) ([]string, error) {
 		paths = append(paths, p)
 		ids.WriteString(f[2] + "\n")
 	}
-	blobs, err := git(ctx, root, strings.NewReader(ids.String()), "cat-file", "--batch")
+	blobs, err := git.Run(ctx, root, strings.NewReader(ids.String()), "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}

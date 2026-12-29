@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -38,9 +39,11 @@ type About struct {
 
 const mostSubjects = 50
 
+var commit = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
 // About joins what the sources say about an issue, a pull request or a page. It
-// can be given by its key, such as PAY-12 or acme/orders#12, by its address, or
-// by its place in the index.
+// can be given by its key, such as PAY-12, acme/orders#12 or the beginning of the
+// number of a commit, by its address, or by its place in the index.
 func (q Reader) About(ctx context.Context, what string) (*About, error) {
 	what = strings.TrimSpace(what)
 	keys := []string{strings.ToLower(what)}
@@ -49,12 +52,16 @@ func (q Reader) About(ctx context.Context, what string) (*About, error) {
 		// what stands for itself was found as it is.
 		keys = append(keys, refs[len(refs)-1].Key)
 	}
+	short := "" // of a commit
+	if commit.MatchString(what) {
+		short = "commit:" + what + "%"
+	}
 	a := &About{Names: []Subject{}, NamedBy: []Subject{}}
 	var id int64
 	err := q.Store.QueryRow(ctx, `SELECT f.id, r.name, f.path, coalesce(s.key, ''), coalesce(s.title, ''), coalesce(s.status, ''), p.paths
 		FROM file f JOIN repo r ON r.id = f.repo_id LEFT JOIN subject s ON s.file_id = f.id LEFT JOIN pull p ON p.file_id = f.id
-		WHERE (lower(s.key) = ANY($1) OR r.name || '/' || f.path = $2) AND ($3::text[] IS NULL OR r.name = ANY($3))
-		ORDER BY r.name || '/' || f.path = $2 DESC, r.name LIMIT 1`, keys, what, q.Repos).Scan(&id, &a.Repo, &a.Path, &a.Key, &a.Title, &a.Status, &a.Files)
+		WHERE (lower(s.key) = ANY($1) OR $4 <> '' AND s.key LIKE $4 OR r.name || '/' || f.path = $2) AND ($3::text[] IS NULL OR r.name = ANY($3))
+		ORDER BY r.name || '/' || f.path = $2 DESC, r.name LIMIT 1`, keys, what, q.Repos, short).Scan(&id, &a.Repo, &a.Path, &a.Key, &a.Title, &a.Status, &a.Files)
 	switch {
 	case err == nil:
 		a.Line = 1
@@ -79,7 +86,7 @@ func (q Reader) About(ctx context.Context, what string) (*About, error) {
 	rows, err = q.Store.Query(ctx, `SELECT r.name, f.path, m.line, coalesce(s.key, ''), coalesce(s.title, m.title), coalesce(s.status, ''), p.paths
 		FROM mention m JOIN file f ON f.id = m.file_id JOIN repo r ON r.id = f.repo_id LEFT JOIN subject s ON s.file_id = f.id LEFT JOIN pull p ON p.file_id = f.id
 		WHERE m.kind = 'ref' AND m.key = ANY($1) AND f.id <> $2 AND ($3::text[] IS NULL OR r.name = ANY($3))
-		ORDER BY p.number IS NULL, p.number DESC, s.key IS NULL, NOT f.doc, r.name, f.path LIMIT $4`, keys, id, q.Repos, mostSubjects+1)
+		ORDER BY p.number IS NULL, p.commit, p.number DESC, s.key IS NULL, NOT f.doc, r.name, f.path LIMIT $4`, keys, id, q.Repos, mostSubjects+1)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +129,7 @@ func (s Subject) write(out io.Writer) {
 // name is the title with a key that people know, and the state.
 func (s Subject) name() string {
 	out := s.Title
-	if s.Key != "" && !strings.Contains(s.Key, ":") { // else it is a number of Confluence or Notion
+	if s.Key != "" && !strings.Contains(s.Key, ":") { // else it is a number that nobody knows
 		out = strings.TrimSpace(s.Key + " " + out)
 	}
 	if s.Status != "" {

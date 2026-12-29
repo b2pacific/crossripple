@@ -49,8 +49,10 @@ function showImpact(im) {
   (kids[-1] || []).forEach(i => add(i, 0));
   if (im.documents.length) $('answer').append(el('h2', {}, 'Documents that speak of it'));
   for (const d of im.documents) $('answer').append(el('div', { class: 'step' }, el('strong', {}, d.title || d.path), el('div', {}, place(d)), el('div', { class: 'why' }, 'names ' + d.about)));
-  if (im.pulls.length) $('answer').append(el('h2', {}, 'The last pull requests that touch the same files'));
-  for (const p of im.pulls) $('answer').append(el('div', { class: 'step' }, el('strong', {}, p.title), el('span', { class: 'badge' }, p.status), el('div', {}, place({ ...p, line: 1 })), el('div', { class: 'why' }, p.files.join(', ')), ...p.reasons.map(s => el('div', { class: 'why' }, 'for ' + subject(s) + ' ', place(s)))));
+  for (const [what, all] of [['pull requests', im.pulls], ['commits', im.commits]]) {
+    if (all.length) $('answer').append(el('h2', {}, `The last ${what} that touch the same files`));
+    for (const p of all) $('answer').append(el('div', { class: 'step' }, el('strong', {}, p.title), el('span', { class: 'badge' }, p.status), el('div', {}, place({ ...p, line: 1 })), el('div', { class: 'why' }, p.files.join(', ')), ...p.reasons.map(s => el('div', { class: 'why' }, 'for ' + subject(s) + ' ', place(s)))));
+  }
 }
 
 // The keys of pages are numbers that nobody knows.

@@ -121,6 +121,19 @@ Each issue and pull request becomes a text with its state, its description and i
 - A search shows at most two comments of one issue before it goes on to others.
 - Comments and pull requests of bots are left out. The text above a review and discussions are not read yet.
 
+### Commit messages
+
+```sh
+./bin/crossripple index commits:~/code/orders     # in the index it is commits/orders
+```
+
+They are read from the clone, so this needs no token and no network. Commits say why something changed also where nobody uses pull requests, and they lead from the code to its issues: `impact` shows the last commits that touch the same files, with the issues that they name, and `about PAY-12` shows the commits for an issue. `about 3f2a9c1` works too.
+
+- It takes the main branch as it was at the last `git fetch`, and the last 20,000 commits. Later runs read only what is new.
+- Index the clone itself as well. Both belong together by the folder of git, whatever server it came from.
+- If a commit names a pull request that is in the index, `impact` shows only the pull request.
+- Messages of one or two words and merges of branches are left out, unless they name an issue. Commits of bots always are. Commits with more than 100 files can be found, but do not count for `impact`.
+
 ### Jira, Confluence and Notion
 
 ```sh
@@ -159,7 +172,7 @@ A thread becomes a document with its address. What is said outside of threads is
 
 ### What belongs together
 
-Issues, pull requests, pages, threads in Slack, documents and code name each other: by a key such as `PAY-12`, by a number such as `#12`, or by a link. `about` follows these names in both directions, whatever the source:
+Issues, pull requests, pages, threads in Slack, commits, documents and code name each other: by a key such as `PAY-12`, by a number such as `#12`, or by a link. `about` follows these names in both directions, whatever the source:
 
 ```console
 $ crossripple about PAY-12
@@ -178,7 +191,7 @@ It is named by:
 - It takes a key, `acme/orders#7`, the address of an issue or a page, or the place of any file, such as `handbook/refunds.docx`.
 - `impact` shows the issues and pages behind each pull request, so the way from a function to the reason for it is one step.
 - The name of the branch counts too, as in `fix/pay-12-retry`. GitHub gives it only with a token.
-- A name that only looks like a key is not shown, unless you ask for it. Commit messages are not read, and neither are the short links of Confluence (`/wiki/x/…`).
+- A name that only looks like a key is not shown, unless you ask for it. The short links of Confluence (`/wiki/x/…`) are not followed.
 
 ### For coding agents
 
@@ -216,6 +229,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Gateways | nginx, Kong, Spring Cloud Gateway |
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
+| git | messages of commits |
 | GitHub | issues and pull requests, with their comments |
 | Jira, Confluence, Notion | issues, pages and blog posts, with their comments |
 | Slack | threads and other messages of a channel |
