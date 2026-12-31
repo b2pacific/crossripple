@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -148,6 +149,40 @@ func TestAccess(t *testing.T) {
 	for addr, ok := range map[string]bool{"127.0.0.1:80": true, "localhost:80": true, "[::1]:80": true, ":80": false, "0.0.0.0:80": false, "10.0.0.1:80": false} {
 		if (Check(addr, nil) == nil) != ok || Check(addr, Access{}) != nil {
 			t.Error(addr)
+		}
+	}
+}
+
+// No token opens more than the reader of the server has.
+func TestWithin(t *testing.T) {
+	s := storetest.Open(t)
+	storetest.Shop(t, s)
+	q := query.Reader{Store: s}.Within([]string{"web"})
+	for _, tc := range []struct {
+		access Access
+		want   string
+	}{
+		{nil, "web"},
+		{Access{sum("x"): {"*"}}, "web"},
+		{Access{sum("x"): {"web", "orders"}}, "web"},
+		{Access{sum("x"): {"orders"}}, ""},
+		{Access{sum("x"): {}}, ""},
+	} {
+		r := httptest.NewRequest("GET", "/api/repos", nil)
+		r.Host = "localhost"
+		r.Header.Set("Authorization", "Bearer x")
+		w := httptest.NewRecorder()
+		New(q, tc.access, "test", slog.New(slog.DiscardHandler)).ServeHTTP(w, r)
+		var repos []struct{ Name string }
+		if err := json.Unmarshal(w.Body.Bytes(), &repos); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, x := range repos {
+			got += x.Name
+		}
+		if got != tc.want {
+			t.Errorf("%v sees %q, want %q", tc.access, got, tc.want)
 		}
 	}
 }

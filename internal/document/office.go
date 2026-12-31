@@ -117,6 +117,13 @@ func word(b []byte) (string, error) {
 	var out, p strings.Builder
 	var cells []string
 	level, item, tables, inText := 0, false, 0, false
+	// A box with text is inside of a paragraph, and has paragraphs of its own.
+	type paragraph struct {
+		text  string
+		level int
+		item  bool
+	}
+	var around []paragraph
 	err = a.walk("word/document.xml", func(e xml.StartElement) {
 		switch e.Name.Local {
 		case "tbl":
@@ -129,6 +136,8 @@ func word(b []byte) (string, error) {
 			if tables == 1 {
 				cells = append(cells, "")
 			}
+		case "txbxContent":
+			around = append(around, paragraph{p.String(), level, item})
 		case "p":
 			p.Reset()
 			level, item = 0, false
@@ -155,6 +164,12 @@ func word(b []byte) (string, error) {
 			}
 		case "t":
 			inText = false
+		case "txbxContent":
+			out := around[len(around)-1]
+			around = around[:len(around)-1]
+			p.Reset()
+			p.WriteString(out.text)
+			level, item = out.level, out.item
 		case "p":
 			text := strings.TrimSpace(p.String())
 			p.Reset()

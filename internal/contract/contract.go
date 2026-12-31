@@ -53,7 +53,7 @@ type Link struct {
 var (
 	scheme    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)`)
 	parameter = regexp.MustCompile(`^(:[A-Za-z_]\w*(\(.*\))?[?*+]?|\*\w*|\$\w+|\d+|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27})$`)
-	bracket   = regexp.MustCompile(`\{[^{}]*\}|<[^<>]*>`)
+	angle     = regexp.MustCompile(`<[^<>]*>`)
 	name      = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.-]*$`)
 )
 
@@ -70,9 +70,7 @@ func Path(raw string) (path, host string, open, ok bool) {
 			host = host[:i]
 		}
 	}
-	if i := strings.IndexAny(p, "?#"); i >= 0 && !strings.HasPrefix(p[i:], "?}") {
-		p = p[:i]
-	}
+	p = withoutQuery(p)
 	if strings.HasPrefix(p, "{}") { // BASE + "/orders"
 		p, open = strings.TrimPrefix(p, "{}"), host == ""
 		if p == "" {
@@ -89,12 +87,7 @@ func Path(raw string) (path, host string, open, ok bool) {
 	if u, err := url.PathUnescape(p); err == nil {
 		p = u
 	}
-	p = bracket.ReplaceAllStringFunc(p, func(s string) string {
-		if s == "{$}" { // the end of a path in Go
-			return ""
-		}
-		return "{}"
-	})
+	p = angle.ReplaceAllString(braces(p), "{}")
 	var parts []string
 	known := false
 	for _, s := range strings.Split(p, "/") {
@@ -110,6 +103,65 @@ func Path(raw string) (path, host string, open, ok bool) {
 	}
 	path = "/" + strings.Join(parts, "/")
 	return path, host, open, known || path == "/"
+}
+
+// closing is the place of the bracket that ends the one at the beginning of s, or
+// -1. A parameter can have some in its pattern, as in {id:[0-9]{8}}.
+func closing(s string) int {
+	depth := 0
+	for i := range len(s) {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// withoutQuery cuts a path at its query. A question mark can also be a part of a
+// parameter: {id?}, {id:[0-9]+?}, or :id? before a further part.
+func withoutQuery(p string) string {
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case '{':
+			if strings.HasPrefix(p[i:], "{?") { // the query in a template
+				return p[:i]
+			}
+			i += max(closing(p[i:]), 0)
+		case '#':
+			return p[:i]
+		case '?':
+			part := p[strings.LastIndexByte(p[:i], '/')+1 : i]
+			if !strings.HasPrefix(part, ":") || !strings.HasPrefix(p[i+1:], "/") {
+				return p[:i]
+			}
+		}
+	}
+	return p
+}
+
+// braces puts {} in place of each parameter in brackets.
+func braces(p string) string {
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(p, '{')
+		if i < 0 {
+			break
+		}
+		n := closing(p[i:])
+		if n < 0 { // it has no end, but one behind it can have
+			n = 0
+			b.WriteString(p[:i+1])
+		} else if b.WriteString(p[:i]); p[i:i+n+1] != "{$}" { // the end of a path in Go
+			b.WriteString("{}")
+		}
+		p = p[i+n+1:]
+	}
+	return b.String() + p
 }
 
 var methods = map[string]bool{"GET": true, "POST": true, "PUT": true, "DELETE": true, "PATCH": true, "HEAD": true, "OPTIONS": true}

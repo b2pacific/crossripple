@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/b2pacific/crossripple/internal/index"
 	"github.com/b2pacific/crossripple/internal/remote"
@@ -342,5 +344,6 @@ func upper(s string) string {
 	if s == "" {
 		return "Linked to"
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
 }

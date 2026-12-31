@@ -160,3 +160,13 @@ func TestMentions(t *testing.T) {
 		t.Errorf("%s\nwant\n%s", s, want)
 	}
 }
+
+// The text around a box belongs to the paragraph that the box is in.
+func TestBox(t *testing.T) {
+	doc := `<w:document` + ns + `><w:body><w:p><w:pPr><w:numPr/></w:pPr><w:r><w:t>Refunds take five days.</w:t></w:r><w:r><w:drawing><w:txbxContent>` +
+		fmt.Sprintf(wordP, "In the box.") + `</w:txbxContent></w:drawing></w:r><w:r><w:t> Ask finance.</w:t></w:r></w:p></w:body></w:document>`
+	got, err := Text("a.docx", pack(t, map[string]string{"word/document.xml": doc}))
+	if want := "In the box.\n\n- Refunds take five days. Ask finance."; err != nil || got != want {
+		t.Errorf("%q %v", got, err)
+	}
+}
