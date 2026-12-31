@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -53,6 +54,10 @@ func New(url, model, key string) *Client {
 	return c
 }
 
+// A refusal is an answer that can be the fault of one text, such as one that is
+// too long for the model.
+type refusal struct{ error }
+
 // Vectors embeds texts, in order. Each vector has the length 1.
 func (c *Client) Vectors(ctx context.Context, prefix string, texts []string) ([][]float32, error) {
 	in := make([]string, len(texts))
@@ -90,7 +95,12 @@ func (c *Client) Vectors(ctx context.Context, prefix string, texts []string) ([]
 		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the embedding server answered %s: %.300s", res.Status, b)
+		err := fmt.Errorf("the embedding server answered %s: %.300s", res.Status, b)
+		switch res.StatusCode {
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusInternalServerError:
+			return nil, refusal{err}
+		}
+		return nil, err
 	}
 	var out struct {
 		Data []struct {
@@ -111,7 +121,7 @@ func (c *Client) Vectors(ctx context.Context, prefix string, texts []string) ([]
 			sum += float64(x) * float64(x)
 		}
 		if sum == 0 || math.IsNaN(sum) || math.IsInf(sum, 0) {
-			return nil, fmt.Errorf("the embedding server sent a vector that cannot be used")
+			return nil, refusal{errors.New("the embedding server sent a vector that cannot be used")}
 		}
 		for i := range d.Embedding {
 			d.Embedding[i] /= float32(math.Sqrt(sum))
@@ -132,10 +142,30 @@ func Text(v []float32) string {
 	return string(b)
 }
 
+// single embeds texts one by one, after the server refused them together. One
+// that it refuses alone too has no vector.
+func (c *Client) single(ctx context.Context, texts []string, refused error) ([][]float32, error) {
+	// If not even this works, the texts are not the reason.
+	if _, err := c.Vectors(ctx, c.TextPrefix, []string{"text"}); err != nil {
+		return nil, refused
+	}
+	vs := make([][]float32, len(texts))
+	for i, t := range texts {
+		v, err := c.Vectors(ctx, c.TextPrefix, []string{t})
+		if err == nil {
+			vs[i] = v[0]
+		} else if !errors.As(err, new(refusal)) {
+			return nil, err
+		}
+	}
+	return vs, nil
+}
+
 const batch = 32
 
-// Fill embeds all pieces that have no vector yet. It can be stopped and goes on
-// from there the next time.
+// Fill embeds all pieces that have no vector yet, and says how many it went
+// through. It can be stopped and goes on from there the next time. Pieces that
+// the server refuses are left out, and asked for again the next time.
 func Fill(ctx context.Context, s *store.Store, c *Client, progress func(done, all int)) (int, error) {
 	rows, err := s.Query(ctx, `SELECT DISTINCT ON (c.hash) c.hash, f.path || E'\n' || c.title || E'\n' || c.text
 		FROM chunk c JOIN file f ON f.id = c.file_id
@@ -151,6 +181,8 @@ func Fill(ctx context.Context, s *store.Store, c *Client, progress func(done, al
 	if err != nil {
 		return 0, err
 	}
+	refused := 0
+	var why error
 	for i := 0; i < len(all); i += batch {
 		part := all[i:min(len(all), i+batch)]
 		texts := make([]string, len(part))
@@ -158,11 +190,21 @@ func Fill(ctx context.Context, s *store.Store, c *Client, progress func(done, al
 			texts[j] = p.text
 		}
 		vs, err := c.Vectors(ctx, c.TextPrefix, texts)
+		together := err
+		if errors.As(err, new(refusal)) {
+			vs, err = c.single(ctx, texts, err)
+		}
 		if err != nil {
 			return i, err
 		}
 		b := &pgx.Batch{}
 		for j, p := range part {
+			if vs[j] == nil {
+				refused++
+				path, _, _ := strings.Cut(p.text, "\n")
+				why = fmt.Errorf("one of %s: %w", path, together)
+				continue
+			}
 			b.Queue(`INSERT INTO vector (model, hash, vector) VALUES ($1, $2, $3::text::halfvec) ON CONFLICT DO NOTHING`, c.Model, p.hash, Text(vs[j]))
 		}
 		if err := s.SendBatch(ctx, b).Close(); err != nil {
@@ -178,6 +220,9 @@ func Fill(ctx context.Context, s *store.Store, c *Client, progress func(done, al
 			case <-time.After(c.Pause):
 			}
 		}
+	}
+	if refused > 0 {
+		return len(all), fmt.Errorf("%d of %d pieces were refused, such as %w", refused, len(all), why)
 	}
 	return len(all), nil
 }

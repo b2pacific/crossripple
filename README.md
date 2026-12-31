@@ -117,6 +117,7 @@ Each issue and pull request becomes a text with its state, its description and i
 - The texts are kept in the cache folder of your account on this computer (`~/.cache/crossripple`, or `~/Library/Caches/crossripple` on a Mac), and `remove` deletes them.
 - In Docker, they are in `/data`. Give the containers that index and the one that serves the same volume there, such as `-v crossripple:/data`, and `GITHUB_TOKEN`, as there is no `gh`. The same goes for the sources below and their tokens.
 - What was deleted on GitHub stays until you run `index -full github:acme/orders`.
+- If an error or the limit of requests stops it, run it again without `-full`: it goes on from there.
 - `impact` also shows the last five pull requests that touch the files of what you change, open ones too. For this, index the clone as well: both belong together if a remote of the clone is `acme/orders`. It goes by files, not by functions, and by the names that they have now. Pull requests with more than 100 files, and those closed without a merge, do not count. This needs a token.
 - A search shows at most two comments of one issue before it goes on to others.
 - Comments and pull requests of bots are left out. The text above a review and discussions are not read yet.

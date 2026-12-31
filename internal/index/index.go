@@ -527,7 +527,8 @@ func readAll(ctx context.Context, root string, paths []string, plain bool, chang
 		if err != nil || bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
 			return
 		}
-		f.text = strings.ReplaceAll(strings.ToValidUTF8(string(b), ""), "\x00", "")
+		// Git on Windows ends lines with \r\n, which the patterns for code do not expect.
+		f.text = strings.NewReplacer("\r\n", "\n", "\x00", "").Replace(strings.ToValidUTF8(string(b), ""))
 		if f.changed = changed(f); !f.changed {
 			f.text = ""
 			return

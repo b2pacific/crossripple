@@ -25,7 +25,8 @@ type change struct {
 }
 
 // changed gets the files that pull requests change. The other interface of
-// GitHub would need a request for each of them.
+// GitHub would need a request for each of them. With an error, it gives what came
+// until then.
 func (c *Client) changed(ctx context.Context, repo string, numbers []int) (map[int]change, error) {
 	owner, name, _ := strings.Cut(repo, "/")
 	out := map[int]change{}
@@ -53,15 +54,15 @@ func (c *Client) changed(ctx context.Context, repo string, numbers []int) (map[i
 			Errors []struct{ Type, Message string } `json:"errors"`
 		}
 		if _, err := c.get(ctx, http.MethodPost, c.graph(), body, &answer); err != nil {
-			return nil, fmt.Errorf("changed files of %s: %w", repo, err)
+			return out, fmt.Errorf("changed files of %s: %w", repo, err)
 		}
 		for _, e := range answer.Errors {
 			if e.Type != "NOT_FOUND" || answer.Data.Repository == nil { // one that was deleted is no reason to stop
-				return nil, fmt.Errorf("changed files of %s: GitHub answered: %.200s", repo, e.Message)
+				return out, fmt.Errorf("changed files of %s: GitHub answered: %.200s", repo, e.Message)
 			}
 		}
 		if answer.Data.Repository == nil {
-			return nil, errors.New("changed files of " + repo + ": GitHub gave no answer")
+			return out, errors.New("changed files of " + repo + ": GitHub gave no answer")
 		}
 		for _, n := range part {
 			var x change
