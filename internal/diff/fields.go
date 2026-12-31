@@ -26,6 +26,7 @@ type FieldChange struct {
 	*query.Link
 	Field string `json:"field"` // with what it is in, such as item.price
 	// Change is "removed", "type", or "needed" for one that requests must have now.
+	// In .proto files it can also be "renamed", or "number" if that is another one.
 	Change string `json:"change"`
 	Was    string `json:"was,omitempty"`
 	Now    string `json:"now,omitempty"`
@@ -71,6 +72,9 @@ type state struct {
 	handlers map[contractKey][]funcAt
 	paths    []string
 	links    []handlerLink
+	specs    []string // files that declare contracts
+	protos   []string
+	declared map[declaration]contract.Operation
 }
 
 type handlerLink struct {
@@ -102,6 +106,9 @@ func readState(ctx context.Context, s *store.Store, repo string) (*state, error)
 	}); err != nil {
 		return nil, err
 	}
+	if err := st.readSpecs(ctx, s, repo); err != nil {
+		return nil, err
+	}
 	rows, err = s.Query(ctx, `SELECT f.service, l.kind, l.key, h.path, s.full_name, s.start_line FROM link l
 		JOIN file f ON f.id = l.file_id JOIN repo r ON r.id = l.repo_id JOIN symbol s ON s.id = l.symbol_id JOIN file h ON h.id = s.file_id
 		WHERE r.name = $1 AND l.role = 'provides' AND l.kind <> 'grpc' AND NOT f.test ORDER BY l.id`, repo)
@@ -118,6 +125,7 @@ func readState(ctx context.Context, s *store.Store, repo string) (*state, error)
 
 // load reads the types and functions of all files.
 func (st *state) load(root string) {
+	st.loadSpecs(root)
 	paths := st.paths
 	type parsed struct {
 		text   string
@@ -453,31 +461,14 @@ func (r *Report) compareFields(ctx context.Context, s *store.Store, before *quer
 				continue
 			}
 			done[id] = true
-			for _, m := range users[k] {
-				u := FieldUser{User: User{Place: m.Use.Place, Sure: m.Sure}}
-				seen, here, err := code.find(ctx, m.Use.Place, c.Field[strings.LastIndexByte(c.Field, '.')+1:])
-				if err != nil {
-					return err
-				}
-				if c.Change == "needed" {
-					if seen != nil {
-						continue // it seems to send it already
-					}
-				} else {
-					if seen == nil {
-						continue
-					}
-					u.Seen = seen
-					if !here {
-						u.Sure *= 0.5
-					}
-				}
-				if !slices.ContainsFunc(c.Users, func(o FieldUser) bool { return o.Place == u.Place }) {
-					c.Users = append(c.Users, u)
-				}
+			if err := code.need(ctx, &c, users[k]); err != nil {
+				return err
 			}
 			r.Fields = append(r.Fields, c)
 		}
+	}
+	if err := r.compareSpecs(ctx, code, before, old, now); err != nil {
+		return err
 	}
 	slices.SortStableFunc(r.Fields, func(a, b FieldChange) int {
 		return cmp.Or(min(1, len(b.Users))-min(1, len(a.Users)), strings.Compare(a.File, b.File), a.At-b.At, strings.Compare(a.Field, b.Field), strings.Compare(a.Change, b.Change))
@@ -504,6 +495,34 @@ type piece struct {
 type callers struct {
 	store *store.Store
 	texts map[[2]string][]piece
+}
+
+// need fills in who of the callers needs a field that changed.
+func (c *callers) need(ctx context.Context, x *FieldChange, uses []query.Match) error {
+	for _, m := range uses {
+		u := FieldUser{User: User{Place: m.Use.Place, Sure: m.Sure}}
+		seen, here, err := c.find(ctx, m.Use.Place, x.Field[strings.LastIndexByte(x.Field, '.')+1:])
+		if err != nil {
+			return err
+		}
+		if x.Change == "needed" {
+			if seen != nil {
+				continue // it seems to send it already
+			}
+		} else {
+			if seen == nil {
+				continue
+			}
+			u.Seen = seen
+			if !here {
+				u.Sure *= 0.5
+			}
+		}
+		if !slices.ContainsFunc(x.Users, func(o FieldUser) bool { return o.Place == u.Place }) {
+			x.Users = append(x.Users, u)
+		}
+	}
+	return nil
 }
 
 // find looks for the name of a field, first in the file of a caller and then in
@@ -555,9 +574,13 @@ func mention(file, name string) *regexp.Regexp {
 		forms = append(forms, strings.Join(parts, "_"), strings.ToLower(pascal[:1])+pascal[1:])
 		switch source.Language(file) {
 		case "java":
-			forms = append(forms, "(?:get|set|is)"+pascal)
-		case "go", "csharp":
+			forms = append(forms, "(?:get|set|is|has|add)"+pascal+"(?:List)?") // the last ones for gRPC
+		case "go":
+			forms = append(forms, pascal, "Get"+pascal)
+		case "csharp":
 			forms = append(forms, pascal)
+		case "javascript", "typescript":
+			forms = append(forms, "(?:get|set|has|add)"+pascal+"(?:List)?")
 		}
 	}
 	if len(name) < 4 {
@@ -586,6 +609,10 @@ func (r *Report) writeFields(title func(string), out func(string, ...any)) {
 			what = fmt.Sprintf("was %s and is %s", c.Was, c.Now)
 		case "needed":
 			what = "is needed in requests now"
+		case "renamed":
+			what = "is now " + c.Now
+		case "number":
+			what = fmt.Sprintf("had the number %s and has %s", c.Was, c.Now)
 		}
 		if head := fmt.Sprintf("  %s %s  %s/%s:%d\n", c.Field, what, r.Repo, c.File, c.At); head != last {
 			out("%s", head)

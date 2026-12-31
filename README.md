@@ -79,7 +79,15 @@ Fields that changed, and that callers seem to need:
       used by CatalogService.GetCatalogItem  eShop/src/WebAppComponents/Services/CatalogService.cs:14 (50% sure), which has the name in src/WebAppComponents/Catalog/CatalogItem.cs:7
 ```
 
-This goes by names, and does not follow values. An answer is only compared if the code of its handler, or of a function that it calls, says which type or object it is. Fields in OpenAPI and `.proto` files are not compared yet.
+This goes by names, and does not follow values. An answer is only compared if the code of its handler, or of a function that it calls, says which type or object it is.
+
+The fields in OpenAPI and `.proto` files are compared as well. In `.proto` files, a field with another name or another number counts too. Whose callers are meant depends on the repository:
+
+- If it has the server, they are the callers of this server.
+- If it has neither the server nor a client, as a repository with all `.proto` files of a company, they are all callers in the index.
+- If it only has a client, the file is a copy of what belongs to others, and is not compared.
+
+What a file names with an address on the internet is not read. An endpoint or a method that is gone only from such a file is not reported yet.
 
 ### Documents
 

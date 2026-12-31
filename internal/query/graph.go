@@ -343,6 +343,91 @@ func (g *Graph) join() {
 // Uses are the uses of a provider.
 func (g *Graph) Uses(l *Link) []Match { return g.uses[l] }
 
+// Declared finds who uses what the specifications of a repository declare, such as
+// OpenAPI and .proto files. If the repository has the server, these are its users.
+// If it has neither the server nor a client, others share its specifications, and
+// all users count. Else it has a copy of what belongs to others.
+func (g *Graph) Declared(repo string) []Match {
+	var out []Match
+	for _, d := range g.Links {
+		if d.Repo != repo || d.Test || d.Role != string(contract.Declares) {
+			continue
+		}
+		d := *d
+		// A server can have a method for all of a service, or a path in front.
+		fits := func(p *Link) float64 {
+			a, _ := contract.Match(d.c, p.c)
+			b, _ := contract.Match(p.c, d.c)
+			return max(a, b)
+		}
+		var own, others []Match
+		copied := false
+		for _, l := range g.Links {
+			if l.Repo == repo && !l.Test && l.Role == string(contract.Uses) && l.Rule != contract.Address {
+				sure, _ := contract.Match(l.c, d.c)
+				copied = copied || sure >= 0.9
+			}
+		}
+		served := false
+		for _, l := range g.Links {
+			if l.Role != string(contract.Provides) || l.Test || l.Kind != d.Kind {
+				continue
+			}
+			sure := fits(l)
+			if l.Repo == repo && sure >= 0.6 {
+				served = true
+			}
+			for _, m := range g.uses[l] {
+				if m.Use.Test || m.Use.Repo == l.Repo && m.Use.Service == l.Service {
+					continue
+				}
+				if use, _ := contract.Match(m.Use.c, d.c); d.Kind == contract.GRPC && use == 0 {
+					continue
+				}
+				m.Provider = &d
+				switch {
+				case l.Repo == repo && sure >= 0.6:
+					own = append(own, m)
+				case l.Repo != repo && m.Use.Repo != repo && sure >= 0.9:
+					if g.declares(l.Repo, d.Key) { // which can be the one that counts
+						m.Sure *= 0.6
+					}
+					others = append(others, m)
+				}
+			}
+		}
+		if served {
+			out = append(out, own...)
+			continue
+		}
+		if copied {
+			continue
+		}
+		for _, u := range g.Lost {
+			sure, why := contract.Match(u.c, d.c)
+			if sure == 0 || u.Test || u.Repo == repo {
+				continue
+			}
+			switch h := plain(u.Host); {
+			case h == "" || h == "localhost":
+			case named(d.Service, h) || named(d.Repo, h):
+				sure = min(1, sure+0.25)
+			default:
+				sure *= 0.6 // it can be another service with the same path
+			}
+			others = append(others, Match{Use: u, Provider: &d, Sure: sure, Why: why})
+		}
+		out = append(out, others...)
+	}
+	return out
+}
+
+func (g *Graph) declares(repo, key string) bool {
+	return slices.ContainsFunc(g.Links, func(l *Link) bool {
+		return l.Repo == repo && l.Role == string(contract.Declares) && l.Key == key
+	})
+}
+
 // An Edge says that one program depends on another.
 type Edge struct {
 	From     string   `json:"from"`
