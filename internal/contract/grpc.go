@@ -55,7 +55,9 @@ func grpcLinks(f *source.File) []Link {
 			if m := jsService.FindStringSubmatch(c.Args.List[0].Ident); m != nil {
 				if fs := c.Args.List[1].Field; len(fs) > 0 {
 					for name := range fs {
-						add(grpcLink(Provides, m[1], name), c.Line, c.Symbol)
+						if name != "" {
+							add(grpcLink(Provides, m[1], name), c.Line, c.Symbol)
+						}
 					}
 				} else {
 					add(grpcLink(Provides, m[1], "*"), c.Line, c.Symbol)
@@ -77,8 +79,8 @@ func grpcLinks(f *source.File) []Link {
 			_, last := cut(c.Receiver)
 			s = fields[last]
 		}
-		if s != "" && !strings.HasPrefix(c.Name, "with") && !javaStub.MatchString(c.Name) {
-			add(grpcLink(Uses, s, strings.TrimSuffix(c.Name, "Async")), c.Line, c.Symbol)
+		if method := strings.TrimSuffix(c.Name, "Async"); s != "" && method != "" && !strings.HasPrefix(c.Name, "with") && !javaStub.MatchString(c.Name) {
+			add(grpcLink(Uses, s, method), c.Line, c.Symbol)
 		}
 	}
 	// A class that extends the generated one.

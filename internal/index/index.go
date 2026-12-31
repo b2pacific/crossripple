@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -33,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "13"
+const version = "14"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -269,11 +268,13 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 		if err := write(ctx, tx, id, files, gone); err != nil {
 			return err
 		}
-		// A route can name a function of another file.
+		// A route can name a function of another file. Which one that is can change
+		// with any file, so these are looked up again each time.
 		if _, err := tx.Exec(ctx, `UPDATE link l SET symbol_id = (
 			SELECT CASE WHEN count(*) = 1 THEN min(s.id) END FROM symbol s JOIN file t ON t.id = s.file_id
 			WHERE s.repo_id = l.repo_id AND t.service = f.service AND s.name = l.symbol AND s.kind <> 'class')
-			FROM file f WHERE f.id = l.file_id AND l.repo_id = $1 AND l.symbol_id IS NULL AND l.symbol <> ''`, id); err != nil {
+			FROM file f WHERE f.id = l.file_id AND l.repo_id = $1 AND l.symbol <> ''
+			AND NOT EXISTS (SELECT 1 FROM symbol o WHERE o.id = l.symbol_id AND o.file_id = l.file_id)`, id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE repo SET version = $2, consts = $3, indexed_at = now() WHERE id = $1`, id, now, constsNow)
@@ -378,7 +379,11 @@ func list(ctx context.Context, root string, files []string) (all []string, plain
 		slices.Sort(all)
 		return slices.Compact(all), false, nil
 	}
-	out, err := exec.CommandContext(ctx, "git", "-c", "safe.directory="+root, "-c", "core.fsmonitor=false", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() // #nosec G204 -- the user names the folder
+	out, err := git.Run(ctx, root, nil, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err != nil && cloned(root) {
+		// Without git, nobody knows what it ignores, such as files with passwords.
+		return nil, false, fmt.Errorf("%s is in a clone, but git cannot list its files: %w", root, err)
+	}
 	if err == nil {
 		for p := range strings.SplitSeq(string(out), "\x00") {
 			if p != "" && keep(p) {
@@ -410,6 +415,18 @@ func list(ctx context.Context, root string, files []string) (all []string, plain
 	}
 	slices.Sort(all)
 	return slices.Compact(all), plain, nil
+}
+
+// cloned says whether a folder is in a clone, without asking git.
+func cloned(root string) bool {
+	for d := root; ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return true
+		}
+		if d == filepath.Dir(d) {
+			return false
+		}
+	}
 }
 
 var remote = regexp.MustCompile(`[/:]([^/:\s]+/[^/:\s]+?)(?:\.git)?/?$`)

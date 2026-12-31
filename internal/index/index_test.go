@@ -97,6 +97,63 @@ func TestConstants(t *testing.T) {
 	}
 }
 
+// What git ignores must stay out, also if git does not answer as expected.
+func TestIgnored(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	storetest.Write(t, root, map[string]string{".gitignore": "secret.yaml\n", "svc/main.go": "package main\n", "svc/secret.yaml": "password: x\n"})
+	if out, err := exec.CommandContext(t.Context(), "git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	// The clone belongs to someone else, as in a container.
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	storetest.Index(t, s, "svc", filepath.Join(root, "svc"))
+	var paths string
+	if err := s.QueryRow(t.Context(), `SELECT string_agg(path, ' ') FROM file`).Scan(&paths); err != nil || paths != "main.go" {
+		t.Error(paths, err)
+	}
+	t.Setenv("PATH", "")
+	if _, err := index.Run(t.Context(), s, nil, "svc", filepath.Join(root, "svc")); err == nil {
+		t.Error("a clone was read without git")
+	}
+	plain := t.TempDir()
+	storetest.Write(t, plain, map[string]string{"a.md": "# A\n"})
+	if _, err := index.Run(t.Context(), s, nil, "docs", plain); err != nil {
+		t.Error("a folder needs no git:", err)
+	}
+}
+
+// A handler that was the only one with its name can get a second one later.
+func TestSecondHandler(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	show := func() (path string) {
+		t.Helper()
+		storetest.Index(t, s, "one", root)
+		if err := s.QueryRow(t.Context(), `SELECT coalesce(string_agg(f.path, ' '), '') FROM link l JOIN symbol y ON y.id = l.symbol_id JOIN file f ON f.id = y.file_id`).Scan(&path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	storetest.Write(t, root, map[string]string{
+		"routes.js": "const app = require('express')();\napp.get('/x', h.showItem);\n",
+		"b.js":      "function showItem(req, res) { res.send('b'); }\n",
+	})
+	if got := show(); got != "b.js" {
+		t.Error(got)
+	}
+	storetest.Write(t, root, map[string]string{"c.js": "function showItem(req, res) { res.send('c'); }\n"})
+	if got := show(); got != "" {
+		t.Error("it is not clear which one is meant, but the index says", got)
+	}
+	if err := os.Remove(filepath.Join(root, "b.js")); err != nil {
+		t.Fatal(err)
+	}
+	if got := show(); got != "c.js" {
+		t.Error(got)
+	}
+}
+
 // Folders such as out are left out only where a build puts something in them.
 func TestOutputs(t *testing.T) {
 	for _, git := range []bool{false, true} {

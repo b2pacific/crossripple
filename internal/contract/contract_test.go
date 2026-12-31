@@ -26,6 +26,14 @@ func TestPath(t *testing.T) {
 		"/files/{$}":                                       "/files true",
 		"/123/456/checkout":                                "/{}/{}/checkout true",
 		"/orders/{}.json":                                  "/orders/{}.json true",
+		"/orders/{id:[0-9]{8}}/items":                      "/orders/{}/items true",
+		"/orders/{id:[0-9]+?}/items?x=1":                   "/orders/{}/items true",
+		`/orders/{id:regex(^\d{{3}}$)}`:                    "/orders/{} true",
+		"/orders/{id?}?full=1":                             "/orders/{} true",
+		"/orders{?page}":                                   "/orders true",
+		"/orders/{id/items?x=1":                            "/orders/{id/items true",
+		"/a/:id?/:part?/b":                                 "/a/{}/{}/b true",
+		"/a/:id?":                                          "/a/{} true",
 	} {
 		path, host, open, ok := Path(in)
 		got := strings.TrimSpace(host + " " + path)
@@ -300,5 +308,17 @@ func TestSpec(t *testing.T) {
 	}
 	if _, ok := Through(Link{Kind: HTTP, Path: "/shop/orders-old"}, route); ok {
 		t.Error("only whole parts of a path count")
+	}
+}
+
+// A client can have a method for which nothing is left without its ending.
+func TestAsyncOnly(t *testing.T) {
+	rules, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := source.Parse("a.cs", []byte("using Grpc.Core;\nclass A { Cart.CartClient client; void F() { client.Async(); client.GetCartAsync(); } }"))
+	if got := rules.Extract(f, Consts{}); len(got) != 1 || got[0].Key != "Cart/GetCart" {
+		t.Error(got)
 	}
 }

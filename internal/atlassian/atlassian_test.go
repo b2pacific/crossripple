@@ -286,3 +286,11 @@ func TestClient(t *testing.T) {
 		}
 	}
 }
+
+func TestUpper(t *testing.T) {
+	for in, want := range map[string]string{"": "Linked to", "blocks": "Blocks", "блокирует": "Блокирует", "を妨げる": "を妨げる"} {
+		if got := upper(in); got != want {
+			t.Errorf("upper(%q) = %q", in, got)
+		}
+	}
+}

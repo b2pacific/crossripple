@@ -33,9 +33,7 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 				fail(w, http.StatusUnauthorized, "a valid token is needed")
 				return
 			}
-			q := q
-			q.Repos = repos
-			v, err := f(q, r)
+			v, err := f(limit(q, repos), r)
 			var bad badRequest
 			switch {
 			case errors.Is(err, store.ErrNotFound):
@@ -119,9 +117,7 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 		if !ok {
 			return nil
 		}
-		q := q
-		q.Repos = repos
-		return tools.New(q, version)
+		return tools.New(limit(q, repos), version)
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := access.repos(r); !ok {
@@ -157,6 +153,19 @@ func New(q query.Reader, access Access, version string, log *slog.Logger) http.H
 		}
 		safe.ServeHTTP(w, r)
 	})
+}
+
+// limit gives a reader the rights of a token, but never more than it has. nil
+// means all that it has.
+func limit(q query.Reader, repos []string) query.Reader {
+	switch {
+	case repos == nil:
+		return q
+	case len(repos) == 0: // which means no limit for Within
+		q.Repos = []string{}
+		return q
+	}
+	return q.Within(repos)
 }
 
 type badRequest string
