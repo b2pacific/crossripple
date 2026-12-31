@@ -2,6 +2,8 @@ package diff_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -111,6 +113,80 @@ func TestSpecs(t *testing.T) {
 			}
 			if r.Broken() != (tc.want != "") {
 				t.Error("broken:", r.Broken())
+			}
+		})
+	}
+}
+
+func TestUndeclared(t *testing.T) {
+	const (
+		rpc    = "  rpc GetItem(Key) returns (Item);\n"
+		proto  = "syntax = \"proto3\";\npackage shop;\nservice Items {\n" + rpc + "  rpc Other(Key) returns (Item);\n}\nmessage Key { string id = 1; }\nmessage Item { string name = 1; }\n"
+		server = "import grpc\nimport shop_pb2_grpc\nclass Items(shop_pb2_grpc.ItemsServicer):\n    def GetItem(self, request, context):\n        return load(request)\n"
+		client = "import grpc\nimport shop_pb2_grpc\ndef show(channel):\n    stub = shop_pb2_grpc.ItemsStub(channel)\n    return stub.GetItem(Key(id='1'))\n"
+		things = "  /things/{id}: {get: {responses: {'200': {description: ok}}}}\n"
+		open   = "openapi: 3.0.0\npaths:\n" + things + "  /other: {get: {responses: {'200': {description: ok}}}}\n"
+		flask  = "from flask import Flask\napp = Flask(__name__)\n@app.get('/things/<id>')\ndef one(id): return load(id)\n"
+	)
+	rules, err := contract.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := storetest.Open(t)
+	for n, files := range map[string]map[string]string{
+		"client": {"requirements.txt": "grpcio", "client.py": client},
+		"page":   {"requirements.txt": "requests", "page.py": "import requests\ndef load(id):\n    return requests.get(f'http://things/things/{id}')\n"},
+	} {
+		root := t.TempDir()
+		storetest.Write(t, root, files)
+		storetest.Index(t, s, n, root)
+	}
+	without := strings.Replace(proto, rpc, "", 1)
+	for name, tc := range map[string]struct {
+		before, after map[string]string // "" takes a file away
+		want          string
+	}{
+		"a method of files that all share": {map[string]string{"a.proto": proto}, map[string]string{"a.proto": without}, "Items/GetItem a.proto show"},
+		"a method that the code still has": {map[string]string{"a.proto": proto, "requirements.txt": "grpcio", "s.py": server}, map[string]string{"a.proto": without}, "Items/GetItem a.proto show"},
+		"a method that nobody uses":        {map[string]string{"a.proto": proto}, map[string]string{"a.proto": strings.Replace(proto, "rpc Other", "rpc More", 1)}, ""},
+		"the copy of a client":             {map[string]string{"a.proto": proto, "requirements.txt": "grpcio", "c.py": client}, map[string]string{"a.proto": without}, ""},
+		"the whole file":                   {map[string]string{"a.proto": proto, "b.txt": "b"}, map[string]string{"a.proto": ""}, "Items/GetItem a.proto show"},
+		"a file with another name":         {map[string]string{"a.proto": proto}, map[string]string{"a.proto": "", "b/c.proto": proto}, ""},
+		"a method in another file":         {map[string]string{"a.proto": proto}, map[string]string{"a.proto": without, "b.proto": proto}, ""},
+		"one of two copies":                {map[string]string{"a.proto": proto, "b/a.proto": proto}, map[string]string{"a.proto": ""}, ""},
+		"a method in one of two copies":    {map[string]string{"a.proto": proto, "b/a.proto": proto}, map[string]string{"a.proto": without}, "Items/GetItem a.proto show"},
+		"a method in both copies":          {map[string]string{"a.proto": proto, "b/a.proto": proto}, map[string]string{"a.proto": without, "b/a.proto": without}, "Items/GetItem a.proto show"},
+
+		"an endpoint":                         {map[string]string{"a.yaml": open}, map[string]string{"a.yaml": strings.Replace(open, things, "", 1)}, "GET /things/{} a.yaml load"},
+		"an endpoint with another method":     {map[string]string{"a.yaml": open}, map[string]string{"a.yaml": strings.Replace(open, "{get", "{put", 1)}, "GET /things/{} a.yaml load"},
+		"a parameter with another name":       {map[string]string{"a.yaml": open}, map[string]string{"a.yaml": strings.Replace(open, "{id}", "{key}", 1)}, ""},
+		"an endpoint that the code still has": {map[string]string{"a.yaml": open, "requirements.txt": "flask", "app.py": flask}, map[string]string{"a.yaml": strings.Replace(open, things, "", 1)}, ""},
+		"an endpoint and its code":            {map[string]string{"a.yaml": open, "requirements.txt": "flask", "app.py": flask}, map[string]string{"a.yaml": strings.Replace(open, things, "", 1), "app.py": "x = 1\n"}, "GET /things/{} app.py load"},
+		"all endpoints in files of their own": {map[string]string{"a.yaml": open}, map[string]string{"a.yaml": "openapi: 3.0.0\npaths: {/things/{id}: {$ref: 'b.yaml'}}\n", "b.yaml": "get: {responses: {'200': {description: ok}}}\n"}, ""},
+		"a file on the internet":              {map[string]string{"a.yaml": open}, map[string]string{"a.yaml": "openapi: 3.0.0\npaths: {/things/{id}: {$ref: 'https://x.example/b.yaml'}}\n"}, ""},
+		"a file with a mistake":               {map[string]string{"a.yaml": open}, map[string]string{"a.yaml": open + "  {{\n"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := commit(t, tc.before)
+			for p, text := range tc.after {
+				if text != "" {
+					storetest.Write(t, root, map[string]string{p: text})
+				} else if err := os.Remove(filepath.Join(root, p)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, err := diff.Run(t.Context(), s, rules, "things", root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, x := range r.Removed {
+				for _, u := range x.Users {
+					got = append(got, x.Key+" "+x.Path+" "+u.Symbol)
+				}
+			}
+			if g := strings.Join(got, ", "); g != tc.want || r.Broken() != (tc.want != "") {
+				t.Errorf("%q, want %q, broken: %v", g, tc.want, r.Broken())
 			}
 		})
 	}

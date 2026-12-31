@@ -111,8 +111,16 @@ func Run(ctx context.Context, s *store.Store, rules contract.Rules, repo, root, 
 		if err != nil {
 			return err
 		}
+		// A specification that has all of its paths in other files now does not
+		// declare anything by itself.
+		for _, p := range was.specs {
+			if !slices.Contains(now.specs, p) {
+				now.specs = append(now.specs, p)
+			}
+		}
 		was.load(old)
 		now.load(root)
+		r.undeclared(before, after, was, now)
 		if err := r.compareFields(ctx, s, before, was, now); err != nil {
 			return err
 		}
@@ -246,7 +254,7 @@ func (r *Report) compare(before, after *query.Graph) {
 			r.Removed = append(r.Removed, x)
 		}
 	}
-	slices.SortStableFunc(r.Removed, func(a, b Removed) int { return cmp.Compare(len(b.Users), len(a.Users)) })
+	r.sortRemoved()
 
 	had := map[contractKey]bool{}
 	for _, l := range before.Lost {
@@ -259,6 +267,10 @@ func (r *Report) compare(before, after *query.Graph) {
 			r.Lost = append(r.Lost, l)
 		}
 	}
+}
+
+func (r *Report) sortRemoved() {
+	slices.SortStableFunc(r.Removed, func(a, b Removed) int { return cmp.Compare(len(b.Users), len(a.Users)) })
 }
 
 // affected keeps the steps that lead from the change into another program.
