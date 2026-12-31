@@ -87,7 +87,11 @@ components:
 	protos := []string{"api/shop.proto", "old/common/money.proto", "api/common/money.proto", "broken.proto"}
 	got := map[string]string{}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
-		for _, o := range Operations(p, protos, func(p string) string { return files[p] }) {
+		all, whole := Operations(p, protos, func(p string) string { return files[p] })
+		if !whole {
+			t.Error(p, "is whole")
+		}
+		for _, o := range all {
 			got[o.Key+" <"] = describe(o.Request)
 			got[o.Key+" >"] = describe(o.Answer)
 		}
@@ -152,6 +156,27 @@ func TestOperationsEnd(t *testing.T) {
 				t.Error("it does not end")
 			}
 		})
+	}
+}
+
+func TestWhole(t *testing.T) {
+	for text, want := range map[string]string{
+		"openapi: 3.0.0\npaths: {/a: {get: {}}}":                                         "GET /a true",
+		"openapi: 3.0.0\npaths: {/a: {$ref: 'b.yaml#/a'}}":                               "POST /a true",
+		"openapi: 3.0.0\npaths: {/a: {$ref: 'https://x.example/b.yaml'}, /b: {get: {}}}": "GET /b false",
+		"openapi: 3.0.0\npaths: {$ref: 'none.yaml'}":                                     " false",
+		"openapi: 3.0.0\npaths: {/a: {get: {}}":                                          " false",
+	} {
+		all, whole := Operations("a.yaml", nil, func(p string) string {
+			return map[string]string{"a.yaml": text, "b.yaml": "a: {post: {}}"}[p]
+		})
+		key := ""
+		for _, o := range all {
+			key += o.Key
+		}
+		if got := fmt.Sprint(key, " ", whole); got != want {
+			t.Errorf("%s\n got %q, want %q", text, got, want)
+		}
 	}
 }
 

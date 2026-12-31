@@ -85,16 +85,16 @@ func (c *Content) Knows(name string) bool {
 
 // Operations reads the fields in a .proto or OpenAPI file, which can name others.
 // read gives the text of a file of the repository, or "", and protos are its
-// .proto files.
-func Operations(file string, protos []string, read func(string) string) []Operation {
+// .proto files. whole is false if there can be more operations than these.
+func Operations(file string, protos []string, read func(string) string) (all []Operation, whole bool) {
 	if strings.EqualFold(path.Ext(file), ".proto") {
-		return protoOperations(file, protos, read)
+		return protoOperations(file, protos, read), true
 	}
 	if text := read(file); isOpenAPI(text) {
 		s := &openFiles{read: read, docs: map[string]*yaml.Node{}}
 		return s.operations(file)
 	}
-	return nil
+	return nil, true
 }
 
 // openFiles are the files of a specification, as one can be in many.
@@ -194,14 +194,18 @@ func (s *openFiles) follow(n node) node {
 	return node{}
 }
 
-func (s *openFiles) operations(file string) []Operation {
+func (s *openFiles) operations(file string) (out []Operation, whole bool) {
 	root := s.doc(file)
 	var doc openDoc
 	if root.Node == nil || root.Decode(&doc) != nil {
-		return nil
+		return nil, false
 	}
-	var out []Operation
-	for p, item := range root.get("paths").each() {
+	paths := s.follow(root.get("paths"))
+	whole = paths.Node != nil
+	for p, item := range paths.each() {
+		if item = s.follow(item); item.Node == nil {
+			whole = false
+		}
 		for m, op := range item.each() {
 			if !methods[strings.ToUpper(m.Value)] {
 				continue
@@ -216,7 +220,7 @@ func (s *openFiles) operations(file string) []Operation {
 			out = append(out, o)
 		}
 	}
-	return out
+	return out, whole
 }
 
 func (s *openFiles) request(c *Content, shared, op node) {

@@ -37,7 +37,7 @@ func (st *state) readSpecs(ctx context.Context, s *store.Store, repo string) err
 }
 
 func (st *state) loadSpecs(root string) {
-	st.declared = map[declaration]contract.Operation{}
+	st.declared, st.gone, st.partly = map[declaration]contract.Operation{}, map[string]bool{}, map[string]bool{}
 	texts := map[string]string{}
 	text := func(p string) string {
 		if _, ok := texts[p]; !ok {
@@ -46,10 +46,92 @@ func (st *state) loadSpecs(root string) {
 		return texts[p]
 	}
 	for _, p := range st.specs {
-		for _, o := range contract.Operations(p, st.protos, text) {
+		all, whole := contract.Operations(p, st.protos, text)
+		st.gone[p], st.partly[p] = text(p) == "", !whole
+		for _, o := range all {
 			st.declared[declaration{p, o.Key}] = o
 		}
 	}
+}
+
+// undeclared finds what is gone from a specification, but not from the code.
+func (r *Report) undeclared(before, after *query.Graph, old, now *state) {
+	type use struct{ repo, service, path, kind, key string }
+	of := func(l *query.Link) use { return use{l.Repo, l.Service, l.Path, l.Kind, l.Key} }
+	there, served := map[use]bool{}, map[use]bool{}
+	for _, l := range after.Links {
+		if l.Role == string(contract.Uses) {
+			there[of(l)] = true
+		}
+	}
+	for _, m := range after.Matches {
+		// A server of gRPC cannot answer what is not in the file, whatever its code has.
+		if m.Provider.Repo == r.Repo && m.Provider.Kind != contract.GRPC && m.Sure >= sureEnough {
+			served[of(m.Use)] = true
+		}
+	}
+	fits := map[use][]query.Match{}
+	for _, m := range after.Declared(r.Repo) {
+		fits[of(m.Use)] = append(fits[of(m.Use)], m)
+	}
+	said := map[query.Place]bool{}
+	for _, x := range r.Removed {
+		for _, u := range x.Users {
+			said[u.Place] = true
+		}
+	}
+	for _, l := range r.Lost {
+		said[l.Place] = true
+	}
+
+	at := map[string]int{} // in r.Removed, as copies of a file say the same
+	for _, m := range before.Declared(r.Repo) {
+		l, u := m.Provider, of(m.Use)
+		if !now.lacks(old, declaration{l.Path, l.Key}) || !there[u] || served[u] || said[m.Use.Place] {
+			continue
+		}
+		x := User{Place: m.Use.Place, Sure: m.Sure}
+		best, fine := 0.0, false
+		for _, n := range fits[u] {
+			if n.Provider.Key == l.Key {
+				continue // a copy that was not changed
+			}
+			fine = fine || n.Sure >= m.Sure-0.05
+			if n.Sure > best {
+				best, x.Now = n.Sure, n.Provider.Key+" in "+n.Provider.Service
+			}
+		}
+		if fine {
+			continue
+		}
+		i, ok := at[l.Key]
+		if !ok {
+			i = len(r.Removed)
+			at[l.Key] = i
+			r.Removed = append(r.Removed, Removed{Link: l})
+		}
+		if !slices.ContainsFunc(r.Removed[i].Users, func(o User) bool { return o.Place == x.Place }) {
+			r.Removed[i].Users = append(r.Removed[i].Users, x)
+		}
+	}
+	r.sortRemoved()
+}
+
+// lacks says whether a contract was taken out of a file, and not only moved.
+func (st *state) lacks(old *state, d declaration) bool {
+	if _, ok := old.declared[d]; !ok || st.partly[d.path] {
+		return false
+	}
+	if _, ok := st.declared[d]; ok {
+		return false
+	}
+	for o := range st.declared {
+		// If the whole file is gone, a copy that was there before is enough.
+		if _, before := old.declared[o]; o.key == d.key && (!before || st.gone[d.path]) {
+			return false
+		}
+	}
+	return true
 }
 
 // compareSpecs looks at the fields in OpenAPI and .proto files.

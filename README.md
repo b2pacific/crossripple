@@ -87,7 +87,9 @@ The fields in OpenAPI and `.proto` files are compared as well. In `.proto` files
 - If it has neither the server nor a client, as a repository with all `.proto` files of a company, they are all callers in the index.
 - If it only has a client, the file is a copy of what belongs to others, and is not compared.
 
-What a file names with an address on the internet is not read. An endpoint or a method that is gone only from such a file is not reported yet.
+An endpoint or a method that is gone from such a file is reported for the same callers, unless it is in another file now. If the code of the repository still has an HTTP endpoint, its callers go on to work, and it is not reported. A gRPC server cannot answer a method that is not in the file.
+
+What a file names with an address on the internet is not read.
 
 ### Documents
 

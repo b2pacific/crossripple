@@ -75,6 +75,8 @@ type state struct {
 	specs    []string // files that declare contracts
 	protos   []string
 	declared map[declaration]contract.Operation
+	gone     map[string]bool // specs that are not there any more
+	partly   map[string]bool // specs that could not be read as a whole
 }
 
 type handlerLink struct {
