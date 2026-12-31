@@ -23,9 +23,8 @@ func Spec(path, text string) []Link {
 	default:
 		return nil
 	}
-	head := text[:min(len(text), 4000)]
 	switch {
-	case strings.Contains(text, "paths") && (strings.Contains(head, "openapi") || strings.Contains(head, "swagger")):
+	case isOpenAPI(text):
 		return openAPI(text)
 	case strings.Contains(text, "services:") && strings.Contains(text, "routes:") && strings.Contains(text, "_format_version"):
 		return kong(text)
@@ -35,23 +34,35 @@ func Spec(path, text string) []Link {
 	return nil
 }
 
-func openAPI(text string) []Link {
-	var doc struct {
-		BasePath string `yaml:"basePath"`
-		Servers  []struct {
-			URL string `yaml:"url"`
-		} `yaml:"servers"`
-		Paths map[string]yaml.Node `yaml:"paths"`
+func isOpenAPI(text string) bool {
+	head := text[:min(len(text), 4000)]
+	return strings.Contains(text, "paths") && (strings.Contains(head, "openapi") || strings.Contains(head, "swagger"))
+}
+
+type openDoc struct {
+	BasePath string `yaml:"basePath"`
+	Servers  []struct {
+		URL string `yaml:"url"`
+	} `yaml:"servers"`
+	Paths map[string]yaml.Node `yaml:"paths"`
+}
+
+// base is the path in front of all others.
+func (d openDoc) base() string {
+	if d.BasePath == "" && len(d.Servers) > 0 {
+		if p, _, _, ok := Path(d.Servers[0].URL); ok && !strings.Contains(p, "{}") {
+			return p
+		}
 	}
+	return d.BasePath
+}
+
+func openAPI(text string) []Link {
+	var doc openDoc
 	if yaml.Unmarshal([]byte(text), &doc) != nil {
 		return nil
 	}
-	base := doc.BasePath
-	if base == "" && len(doc.Servers) > 0 {
-		if p, _, _, ok := Path(doc.Servers[0].URL); ok && !strings.Contains(p, "{}") {
-			base = p
-		}
-	}
+	base := doc.base()
 	var out []Link
 	for p, node := range doc.Paths {
 		for i := 0; i+1 < len(node.Content); i += 2 {
