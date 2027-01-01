@@ -1,6 +1,6 @@
 # Results
 
-Measured on 2 January 2027 with `make eval`, on 35 public projects at fixed commits.
+Measured on 2 January 2027 with `make eval`, on 39 public projects at fixed commits.
 
 ## Links between services
 
@@ -42,13 +42,17 @@ For each project, the true links were written down from its deployment files, su
 | xbin-store-cloud | 26 | 24 | this is it | 24 of 26 | 3 |
 | myfeed | 4 | 4 | this is it | 4 of 4 | 4 |
 | e-commerce-microservices | 8 | 8 | this is it | 8 of 8 | 0 |
-| microservices | 3 | 2 | this is it | 2 of 3 | 0 |
-| **All that led to changes** | 195 | 169 |  | 169 of 209 | 25 |
-| **All that came last** | 93 | 78 |  | 78 of 93 | 15 |
+| microservices | 3 | 3 | 2 | 3 of 3 | 0 |
+| spring-cloud-demo | 4 | 4 | this is it | 4 of 4 | 0 |
+| ecommerce-microservices-spring-reactive-webflux | 3 | 3 | this is it | 3 of 3 | 0 |
+| spring-microservices | 5 | 5 | this is it | 5 of 5 | 0 |
+| sample-spring-microservices-with-webflux | 5 | 5 | this is it | 5 of 5 | 0 |
+| **All that led to changes** | 198 | 172 |  | 172 of 212 | 25 |
+| **All that came last** | 107 | 93 |  | 93 of 107 | 15 |
 
-**The number to trust is the last row: 78 of 93.** Nothing was changed because of what these fourteen projects showed. Twelve of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest eight were chosen because they use what had just been added or corrected: two have Spring Cloud Stream (8 of 8), three have a gateway without written routes (29 of 31) and three have Feign clients (14 of 15). The other six are at 27 of 39, which is closer to what to expect from a project that was not chosen for this.
+**The number to trust is the last row: 93 of 107.** Nothing was changed because of what these seventeen projects showed. Fifteen of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest eleven were chosen because they use what had just been added or corrected: two have Spring Cloud Stream (8 of 8), three have a gateway without written routes (29 of 31), two have Feign clients (12 of 12) and four have routes in Java or below `gateway.mvc` (17 of 17). The other six are at 27 of 39, which is closer to what to expect from a project that was not chosen for this.
 
-The other projects were used to improve crossripple. Nineteen of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 63 of 173 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry. That is why 169 of 195 is found now, and why this number says little about your code.
+The other projects were used to improve crossripple. Twenty of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 65 of 176 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry. That is why 172 of 198 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -78,7 +82,6 @@ What was missed, and what was found although it is not in the list:
 - xbin-store-cloud, missed: xbin-store-cloud-web-portal → xbin-store-cloud-service-portal, xbin-store-cloud-zuul → xbin-store-cloud-web-portal
 - xbin-store-cloud, not in the list: xbin-store-cloud-web-item → xbin-store-cloud-service-search, xbin-store-cloud-web-item → xbin-store-cloud-web-search, xbin-store-cloud-web-portal → xbin-store-cloud-web-search
 - myfeed, not in the list: myfeed-router → myfeed-admin, myfeed-router → myfeed-feed, myfeed-router → myfeed-ui, myfeed-router → myfeed-user
-- microservices, missed: api-gateway → client
 
 Why links are missed:
 
