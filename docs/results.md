@@ -1,6 +1,6 @@
 # Results
 
-Measured on 1 January 2027 with `make eval`, on 14 public projects at fixed commits.
+Measured on 1 January 2027 with `make eval`, on 16 public projects at fixed commits.
 
 ## Links between services
 
@@ -21,13 +21,17 @@ For each project, the true links were written down from its deployment files, su
 | sample-spring-microservices-new | 6 | 6 | 3 | 6 of 6 | 0 |
 | microservice-app-example | 4 | 2 | this is it | 2 of 4 | 0 |
 | spring-cloud-netflix-example | 2 | 2 | this is it | 2 of 2 | 0 |
-| Springy-Store-Microservices | 14 | 0 | this is it | 0 of 14 | 0 |
-| **All that led to changes** | 82 | 71 |  | 71 of 96 | 11 |
-| **All that came last** | 29 | 5 |  | 5 of 29 | 2 |
+| Springy-Store-Microservices | 14 | 5 | 0 | 5 of 14 | 0 |
+| spring-cloud-microservice-example | 4 | 1 | this is it | 1 of 4 | 0 |
+| spring-cloud-microservice-example-java | 2 | 2 | this is it | 2 of 2 | 0 |
+| **All that led to changes** | 96 | 76 |  | 76 of 110 | 11 |
+| **All that came last** | 21 | 8 |  | 8 of 21 | 2 |
 
-**The number to trust is the last row: 5 of 29.** Nothing was changed because of what these four projects showed. Two of them, `spring-cloud-netflix-example` and `Springy-Store-Microservices`, were added when the routes of gateways were improved, and their links were written down before they were measured.
+**The number to trust is the last row: 8 of 21.** Nothing was changed because of what these five projects showed. Three of them were added later, two when the names in a registry were read. Their links were written down before they were measured.
 
-The other projects were used to improve crossripple. Eight of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 19 of 60 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has. That is why 71 of 82 is found now, and why this number says little about your code.
+It was 5 of 29 before. Most of the difference is not progress: `Springy-Store-Microservices`, with 14 links of which none was found, led to changes and is in the other group now.
+
+The other projects were used to improve crossripple. Nine of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 19 of 74 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry. That is why 76 of 96 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -45,12 +49,14 @@ What was missed, and what was found although it is not in the list:
 - eShop, missed: Basket.API → Identity.API, Ordering.API → Identity.API, WebApp → Basket.API, WebApp → Catalog.API, WebApp → Identity.API, WebApp → Ordering.API, WebhookClient → Identity.API, Webhooks.API → Identity.API
 - eShop, not in the list: HybridApp → Catalog.API, WebAppComponents → Catalog.API
 - microservice-app-example, missed: frontend → todos-api, log-message-processor → todos-api
-- Springy-Store-Microservices, missed: edge-server → authorization-server, edge-server → config-server, edge-server → eureka-server, edge-server → product-service, edge-server → recommendation-service, edge-server → review-service, edge-server → store-service, product-service → store-service, recommendation-service → store-service, review-service → store-service, store-service → authorization-server, store-service → product-service, store-service → recommendation-service, store-service → review-service
+- Springy-Store-Microservices, missed: edge-server → config-server, edge-server → eureka-server, product-service → store-service, recommendation-service → store-service, review-service → store-service, store-service → authorization-server, store-service → product-service, store-service → recommendation-service, store-service → review-service
+- spring-cloud-microservice-example, missed: api-gateway-microservice → movie-microservice, api-gateway-microservice → recommendation-microservice, api-gateway-microservice → users-microservice
 
 Why links are missed:
 
 - **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings. In `microservice`, the gateway learns its routes from a registry while it runs.
-- **The endpoints and the names are in another place than the service.** `Springy-Store-Microservices` has the endpoints of its four main services at interfaces in a library that they share, so they count for the library. Its services also have other names in the registry than their folders: the folder of `gateway` is `edge-server`. None of its 14 links is found.
+- **The endpoints are in another place than the service.** `Springy-Store-Microservices` has the endpoints of its four main services at interfaces in a library that they share, so they count for the library. It also puts addresses together from settings such as `${app.eureka.host}`.
+- **The routes are in another repository.** The gateway of `spring-cloud-microservice-example` gets them from there.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
 
 Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three.

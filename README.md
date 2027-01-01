@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 14 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 16 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **four projects that nothing was changed for**, it finds **5 of 29** links between services.
-- On the ten projects that led to improvements, it finds 71 of 82. That number is flattering, as the code was corrected with them.
+- On **five projects that nothing was changed for**, it finds **8 of 21** links between services.
+- On the eleven projects that led to improvements, it finds 76 of 96. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 

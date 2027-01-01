@@ -27,6 +27,8 @@ const (
 	Declares Role = "declares"
 	// Routes is for a gateway in front of a service.
 	Routes Role = "routes"
+	// Named is for the name that a program has in a registry. It is no contract.
+	Named Role = "named"
 )
 
 // A Link is a place in a file that has a role in a contract.

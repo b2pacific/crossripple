@@ -62,6 +62,7 @@ type Graph struct {
 	uses      map[*Link][]Match // of a provider
 	providers map[*Link][]Match // of a use
 	bySymbol  map[int64][]*Link
+	names     []*Link // what programs are called in a registry
 }
 
 // Graph joins all links that the reader may see.
@@ -83,6 +84,12 @@ func (q Reader) Graph(ctx context.Context) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
+	g.Links = slices.DeleteFunc(g.Links, func(l *Link) bool {
+		if l.Role == string(contract.Named) && !l.Test {
+			g.names = append(g.names, l)
+		}
+		return l.Role == string(contract.Named)
+	})
 	if err := q.methods(ctx, g); err != nil {
 		return nil, err
 	}
@@ -155,6 +162,14 @@ func named(service, host string) bool {
 	return s == host || len(host) > 3 && strings.HasSuffix(s, host)
 }
 
+// named says whether a host is the one of the program that a link is in, by its
+// folder, its repository or the name that it says it has.
+func (g *Graph) named(l *Link, host string) bool {
+	return named(l.Service, host) || named(l.Repo, host) || slices.ContainsFunc(g.names, func(n *Link) bool {
+		return n.Repo == l.Repo && n.Service == l.Service && plain(n.Key) == host
+	})
+}
+
 var (
 	general  = regexp.MustCompile(`^(api|app|www)\.[^.]+\.`)
 	internal = regexp.MustCompile(`\.(svc|local|internal|lan|corp)\b`)
@@ -208,6 +223,9 @@ func (g *Graph) join() {
 	services := map[string]bool{}
 	byEnd := map[string][]*Link{}
 	var routes []*Link
+	for _, n := range g.names {
+		services[plain(n.Key)] = true
+	}
 	for _, l := range g.Links {
 		services[plain(l.Service)] = true
 		services[plain(l.Repo)] = true
@@ -254,7 +272,7 @@ func (g *Graph) join() {
 			}
 			for _, k := range ends(c) {
 				for _, p := range byEnd[k] {
-					right := host != "" && (named(p.Service, host) || named(p.Repo, host))
+					right := host != "" && g.named(p, host)
 					sure, why := contract.Match(c, p.c)
 					if sure == 0 && right {
 						sure, why = contract.MatchBelow(c, p.c)
@@ -292,7 +310,7 @@ func (g *Graph) join() {
 			try(c, 0.8, ", if the unknown end of the path is left out", nil)
 		}
 		for _, r := range routes {
-			if h != "" && h != "localhost" && known(h) && !named(r.Service, h) && !named(r.Repo, h) {
+			if h != "" && h != "localhost" && known(h) && !g.named(r, h) {
 				continue // it goes to another one, and not through this gateway
 			}
 			for _, c := range append([]contract.Link{u.c}, loose...) {
@@ -413,7 +431,7 @@ func (g *Graph) Declared(repo string) []Match {
 			}
 			switch h := plain(u.Host); {
 			case h == "" || h == "localhost":
-			case named(d.Service, h) || named(d.Repo, h):
+			case g.named(&d, h):
 				sure = min(1, sure+0.25)
 			default:
 				sure *= 0.6 // it can be another service with the same path
@@ -473,15 +491,22 @@ func (g *Graph) Services() []Edge {
 		if l.Kind != contract.HTTP || l.Host == "" || !route && (l.Role != string(contract.Uses) || len(g.providers[l]) > 0 || vague(l.Host)) {
 			continue
 		}
-		var to *Link
-		for _, o := range g.Links {
-			if o.Repo == l.Repo && named(o.Service, plain(l.Host)) {
+		only := func(all []*Link, fits func(*Link) bool) (to *Link) {
+			for _, o := range all {
+				if o.Repo != l.Repo || !fits(o) {
+					continue
+				}
 				if to != nil && to.Service != o.Service {
-					to = nil
-					break
+					return nil
 				}
 				to = o
 			}
+			return to
+		}
+		// What a program says about itself counts more than the name of a folder.
+		to := only(g.names, func(o *Link) bool { return plain(o.Key) == plain(l.Host) })
+		if to == nil {
+			to = only(g.Links, func(o *Link) bool { return named(o.Service, plain(l.Host)) })
 		}
 		switch {
 		case to == nil:

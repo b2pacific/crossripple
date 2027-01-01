@@ -134,7 +134,7 @@
     service-a: [service-b]
 - url: https://github.com/mohamed-taman/Springy-Store-Microservices
   commit: bb506d4c50ffd57e2d4df45737ca6fe5c29636b8
-  last: true
+  first: 0
   source: config/repo/*.yml, with the destinations of the messages, and the health checks of the gateway
   links:
     edge-server: [store-service, authorization-server, eureka-server, config-server, product-service, recommendation-service, review-service]
@@ -142,3 +142,16 @@
     product-service: [store-service]
     recommendation-service: [store-service]
     review-service: [store-service]
+- url: https://github.com/kbastani/spring-cloud-microservice-example
+  commit: 212d0faef62615d18f584e304b7e21d385d50c74
+  last: true
+  source: links of the gateway in docker-compose.yml, and the name of the Feign client
+  links:
+    api-gateway-microservice: [users-microservice, movie-microservice, recommendation-microservice]
+    movies-ui: [users-microservice]
+- url: https://github.com/gtiwari333/spring-cloud-microservice-example-java
+  commit: 94d36d61a3b42cee512f449441d60e1bd7671a8c
+  last: true
+  source: the addresses and the name of the Feign client in gateway-app
+  links:
+    gateway-app: [greeting-service, time-service]

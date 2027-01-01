@@ -15,6 +15,66 @@ import (
 // the gateways nginx, Kong, Spring Cloud Gateway and Zuul. It returns nothing for
 // all others.
 func Spec(path, text string) []Link {
+	var out []Link
+	for _, n := range Names(path, text) {
+		out = append(out, Link{Kind: "name", Role: Named, Key: n, Host: n, Line: 1, Rule: "spring-name"})
+	}
+	return append(out, spec(path, text)...)
+}
+
+var (
+	settings     = regexp.MustCompile(`(?i)^(application|bootstrap)([-.].*)?\.(ya?ml|properties)$`)
+	nameProperty = regexp.MustCompile(`(?m)^[ \t]*spring\.application\.name[ \t]*[=:][ \t]*(\S+)[ \t\r]*$`)
+	nameDefault  = regexp.MustCompile(`^\$\{[^{}:]+:([^{}]*)\}$`)
+)
+
+// Settings says whether a file can have the name of a Spring program.
+func Settings(path string) bool { return settings.MatchString(filepath.Base(path)) }
+
+// Names are the names that a Spring program has for others, which can differ
+// from the one of its folder. There can be one for each profile.
+func Names(path, text string) []string {
+	if !Settings(path) || !strings.Contains(text, "name") {
+		return nil
+	}
+	var out []string
+	add := func(s string) {
+		if m := nameDefault.FindStringSubmatch(s); m != nil {
+			s = m[1]
+		}
+		if name.MatchString(s) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	if strings.EqualFold(filepath.Ext(path), ".properties") {
+		for _, m := range nameProperty.FindAllStringSubmatch(text, -1) {
+			add(m[1])
+		}
+		return out
+	}
+	// Keys can be together, as in "application.name: orders".
+	var find func(m map[string]any, key string)
+	find = func(m map[string]any, key string) {
+		for k, v := range m {
+			if s, ok := v.(string); ok && k == key {
+				add(s)
+			} else if rest, ok := strings.CutPrefix(key, k+"."); ok {
+				if m, ok := v.(map[string]any); ok {
+					find(m, rest)
+				}
+			}
+		}
+	}
+	for d := yaml.NewDecoder(strings.NewReader(text)); ; {
+		var doc map[string]any
+		if d.Decode(&doc) != nil {
+			return out
+		}
+		find(doc, "spring.application.name")
+	}
+}
+
+func spec(path, text string) []Link {
 	if strings.Contains(text, "proxy_pass") && (strings.HasSuffix(path, ".conf") || strings.Contains(path, ".conf.") || strings.Contains(strings.ToLower(filepath.Base(path)), "nginx")) {
 		return nginx(text)
 	}

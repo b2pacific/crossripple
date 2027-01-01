@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "15"
+const version = "16"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -173,7 +173,7 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 		if _, err := pgx.ForEachRow(rows, []any{&p, &h}, func() error { had[p] = h; return nil }); err != nil {
 			return err
 		}
-		services := findServices(name, paths)
+		services := findServices(name, paths, registered(root, paths))
 		read := func(all bool) ([]*file, error) {
 			return readAll(ctx, root, paths, plain, func(f *file) bool {
 				f.service = services(f.path)
@@ -461,15 +461,16 @@ func manifest(name string) bool {
 }
 
 // findServices names the program that a file is a part of: the nearest folder
-// above it that can be built on its own.
-func findServices(repo string, paths []string) func(string) string {
+// above it that can be built on its own. names gives the names that the programs
+// say they have, for each file with one.
+func findServices(repo string, paths []string, names map[string][]string) func(string) string {
 	has := map[string]bool{}
 	for _, p := range paths {
 		if manifest(path.Base(p)) {
 			has[path.Dir(p)] = true
 		}
 	}
-	program := func(d string) string {
+	top := func(d string) string {
 		for slices.Contains([]string{"src", "app", "server", "backend"}, path.Base(d)) && path.Dir(d) != "." {
 			d = path.Dir(d)
 		}
@@ -479,23 +480,60 @@ func findServices(repo string, paths []string) func(string) string {
 	// users/api. These are named by their whole path.
 	at := map[string]string{}
 	for d := range has {
-		d = program(d)
+		d = top(d)
 		if o, ok := at[path.Base(d)]; ok && o != d {
 			at[path.Base(d)] = ""
 		} else {
 			at[path.Base(d)] = d
 		}
 	}
+	program := func(p string) string {
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			if !has[d] {
+				continue
+			}
+			if d = top(d); at[path.Base(d)] == "" {
+				return d
+			}
+			return path.Base(d)
+		}
+		return ""
+	}
 	// The server of Spring Cloud Config has the settings of the others, in files
-	// such as orders.yml and orders-docker.yml. They belong to the program orders.
+	// such as orders.yml and orders-docker.yml. They belong to the program orders,
+	// whose folder can have another name.
+	known := map[string]string{}
+	for d, f := range at {
+		if f != "" {
+			known[d] = d
+		}
+	}
+	said := map[string]string{}
+	for p, all := range names {
+		if isTest(p) {
+			continue
+		}
+		for _, n := range all {
+			s := program(p)
+			if o, ok := said[n]; ok && o != s {
+				s = "" // more programs say so
+			}
+			said[n] = s
+		}
+	}
+	for n, s := range said {
+		if s != "" || known[n] == "" {
+			known[n] = s
+		}
+	}
 	settings := func(p string) string {
 		ext := path.Ext(p)
 		if !slices.Contains([]string{".yml", ".yaml", ".properties"}, ext) || !configs.MatchString(path.Dir(p)) {
 			return ""
 		}
 		for s := strings.TrimSuffix(path.Base(p), ext); ; {
-			if at[s] != "" {
-				return s
+			if known[s] != "" {
+				return known[s]
 			}
 			i := strings.LastIndexByte(s, '-')
 			if i < 0 {
@@ -520,17 +558,35 @@ func findServices(repo string, paths []string) func(string) string {
 				return s
 			}
 		}
-		for d := path.Dir(p); d != "."; d = path.Dir(d) {
-			if !has[d] {
-				continue
-			}
-			if d = program(d); at[path.Base(d)] == "" {
-				return d
-			}
-			return path.Base(d)
+		if s := program(p); s != "" {
+			return s
 		}
 		return repo
 	}
+}
+
+// registered reads the names that Spring programs say they have.
+func registered(root string, paths []string) map[string][]string {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close() //nolint:errcheck // only read
+	out := map[string][]string{}
+	for _, p := range paths {
+		if !contract.Settings(p) {
+			continue
+		}
+		if info, err := dir.Lstat(p); err != nil || !info.Mode().IsRegular() || info.Size() > Large {
+			continue
+		}
+		if b, err := dir.ReadFile(p); err == nil {
+			if n := contract.Names(p, strings.ToValidUTF8(string(b), "")); len(n) > 0 {
+				out[p] = n
+			}
+		}
+	}
+	return out
 }
 
 var configs = regexp.MustCompile(`(?i)(^|/)(resources(/|$)|[^/]*config)`)
