@@ -1,6 +1,6 @@
 # Results
 
-Measured on 2 January 2027 with `make eval`, on 45 public projects at fixed commits.
+Measured on 2 January 2027 with `make eval`, on 51 public projects at fixed commits.
 
 ## Links between services
 
@@ -48,21 +48,29 @@ For each project, the true links were written down from its deployment files, su
 | spring-microservices | 5 | 5 | this is it | 5 of 5 | 0 |
 | sample-spring-microservices-with-webflux | 5 | 5 | this is it | 5 of 5 | 0 |
 | eshop-distributed | 3 | 3 | this is it | 3 of 3 | 0 |
-| run-aspnetcore-microservices | 6 | 1 | this is it | 1 of 6 | 0 |
+| run-aspnetcore-microservices | 6 | 4 | 1 | 4 of 6 | 0 |
 | S04E03---.NET-Microservices-Course- | 2 | 1 | this is it | 1 of 2 | 0 |
 | WoodgroveBank | 2 | 2 | this is it | 2 of 2 | 0 |
 | ski-resort-demo | 30 | 29 | this is it | 29 of 30 | 1 |
-| simple-transaction | 3 | 0 | this is it | 0 of 3 | 0 |
-| **All that led to changes** | 207 | 181 |  | 181 of 221 | 27 |
-| **All that came last** | 144 | 128 |  | 128 of 144 | 14 |
+| simple-transaction | 3 | 3 | 0 | 3 of 3 | 2 |
+| AspNetCore-Api-Gateway-Demo | 3 | 3 | this is it | 3 of 3 | 0 |
+| DemoMicroserviceSolution | 4 | 4 | this is it | 4 of 4 | 0 |
+| ecommerce-microservices | 12 | 11 | this is it | 11 of 12 | 0 |
+| BankAPI | 3 | 2 | this is it | 2 of 3 | 1 |
+| yarp-api-gateway-sample | 2 | 2 | this is it | 2 of 2 | 0 |
+| sd4261_msa-handson | 4 | 3 | this is it | 3 of 4 | 0 |
+| **All that led to changes** | 216 | 188 |  | 188 of 230 | 29 |
+| **All that came last** | 163 | 152 |  | 152 of 163 | 15 |
 
-**The number to trust is the last row: 128 of 144.** Nothing was changed because of what these twenty-two projects showed. Most of them were added later, each time when something was improved for others, and their links were written down before they were measured. They are of three kinds:
+**The number to trust is the last row: 152 of 163.** Nothing was changed because of what these twenty-six projects showed. Most of them were added later, each time when something was improved for others, and their links were written down before they were measured. They are of these kinds:
 
-- Eleven use what had just been added or corrected: two have Spring Cloud Stream (8 of 8), three have a gateway without written routes (29 of 31), two have Feign clients (12 of 12) and four have routes in Java or below `gateway.mvc` (17 of 17).
-- Six are in C#. The three with .NET Aspire are at 34 of 35, and that says little: their links were written down from `WithReference` in the host, which crossripple reads too. `ski-resort-demo` alone has 30 of them. **The three without Aspire are at 2 of 11.**
-- The other five are at 26 of 30.
+- Seventeen use what had just been added or corrected: two have Spring Cloud Stream (8 of 8), three have a gateway without written routes (29 of 31), two have Feign clients (12 of 12), four have routes in Java or below `gateway.mvc` (17 of 17), and six have a gateway with YARP or Ocelot (25 of 28).
+- Three have .NET Aspire. They are at 34 of 35, and that says little: their links were written down from `WithReference` in the host, which crossripple reads too. `ski-resort-demo` alone has 30 of them.
+- The other six are at 27 of 32, which is closer to what to expect from a project that was not chosen for this.
 
-The other projects were used to improve crossripple. Twenty-one of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 66 of 185 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry, the host of .NET Aspire. That is why 181 of 207 is found now, and why this number says little about your code.
+One link of `sd4261_msa-handson` was taken out of the list after the measurement. It came from a message that is sent only in a comment.
+
+The other projects were used to improve crossripple. Twenty-three of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 67 of 194 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry, the host of .NET Aspire, gateways with YARP and Ocelot. That is why 188 of 216 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -91,22 +99,27 @@ What was missed, and what was found although it is not in the list:
 - xbin-store-cloud, missed: xbin-store-cloud-web-portal → xbin-store-cloud-service-portal, xbin-store-cloud-zuul → xbin-store-cloud-web-portal
 - xbin-store-cloud, not in the list: xbin-store-cloud-web-item → xbin-store-cloud-service-search, xbin-store-cloud-web-item → xbin-store-cloud-web-search, xbin-store-cloud-web-portal → xbin-store-cloud-web-search
 - myfeed, not in the list: myfeed-router → myfeed-admin, myfeed-router → myfeed-feed, myfeed-router → myfeed-ui, myfeed-router → myfeed-user
-- run-aspnetcore-microservices, missed: Ordering.API → Basket.API, Shopping.Web → YarpApiGateway, YarpApiGateway → Basket.API, YarpApiGateway → Catalog.API, YarpApiGateway → Ordering.API
+- run-aspnetcore-microservices, missed: Ordering.API → Basket.API, Shopping.Web → YarpApiGateway
 - S04E03---.NET-Microservices-Course-, missed: PlatformService → CommandsService
 - ski-resort-demo, missed: AlpineAI.App → frontend
 - ski-resort-demo, not in the list: frontend → responses-gateway
-- simple-transaction, missed: Console → Gateway.WebApi, Gateway.WebApi → Identity, Gateway.WebApi → src/Services/Transaction
+- simple-transaction, not in the list: Console → Identity, Console → src/Services/Transaction
+- ecommerce-microservices, missed: Ecommerce.Web → Ecommerce.Services.Identity
+- BankAPI, missed: UserActivity → WebAPI
+- BankAPI, not in the list: UserActivity.Application → WebAPI.Presentation
+- sd4261_msa-handson, missed: MSA.ProductService → MSA.IdentityServer
 
 Why links are missed:
 
 - **The address is only in a configuration**, and a library uses it, such as for logins in `piggymetrics`.
-- **Much of .NET is not read yet**: the routes of YARP (`run-aspnetcore-microservices`) and Ocelot (`simple-transaction`), interfaces of Refit, and messages with MassTransit. In `S04E03---.NET-Microservices-Course-`, the whole address is in the settings.
+- **Some of .NET is not read yet**: interfaces of Refit and messages with MassTransit (`run-aspnetcore-microservices`), and addresses in `appsettings.json` that the code gets by their key (`S04E03---.NET-Microservices-Course-`, `ecommerce-microservices`, `sd4261_msa-handson`).
+- **One program is made of more projects.** In `BankAPI`, the call of `UserActivity` is found, but in the library `UserActivity.Application`.
 - **Addresses and topics are put together from settings**, such as `${app.eureka.host}` in `Springy-Store-Microservices`.
 - **The code does not say who writes.** In `saga-pattern-microservices`, programs write to a table, and Debezium makes messages from it. In `event-stream-processing-microservices`, the workers follow links that are in the messages.
 - **The routes are in another repository.** The gateway of `spring-cloud-microservice-example` gets them from there.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
 
-Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. The six of `killbug-frontend` are of the same kind. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three. `weshop-admin-ui → weshop-admin` is right too, but was left out when the list was written. The links of `weshop-api-gateway`, two of `zuul-server` in `simplemall`, and those of `myfeed-router` go to programs that the gateway finds in the registry. It can send requests there, but nobody may do so, and these links are marked as half sure. `HybridApp` and `WebAppComponents` in eShop do call the catalog, the first one through a gateway. `frontend → responses-gateway` in `ski-resort-demo` is right too: when the project is published, the gateway serves the frontend and gets its calls. The other two of `weshop-admin-ui` are wrong: it calls endpoints that `weshop-admin` does not have, and others have similar ones.
+Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. The six of `killbug-frontend` and the two of `Console` in `simple-transaction` are of the same kind. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three. `weshop-admin-ui → weshop-admin` is right too, but was left out when the list was written. The links of `weshop-api-gateway`, two of `zuul-server` in `simplemall`, and those of `myfeed-router` go to programs that the gateway finds in the registry. It can send requests there, but nobody may do so, and these links are marked as half sure. `HybridApp` and `WebAppComponents` in eShop do call the catalog, the first one through a gateway. `frontend → responses-gateway` in `ski-resort-demo` is right too: when the project is published, the gateway serves the frontend and gets its calls. The other two of `weshop-admin-ui` are wrong: it calls endpoints that `weshop-admin` does not have, and others have similar ones.
 
 ## Search
 

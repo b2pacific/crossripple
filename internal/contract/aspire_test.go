@@ -47,7 +47,7 @@ func TestDotnetAddresses(t *testing.T) {
 		`s.AddHttpClient<Orders>(o => o.BaseAddress = new Uri("http://orders/"));`:    "orders",
 		`s.AddGrpcClient<Cart.CartClient>(o => { o.Address = new("http://cart"); });`: "cart",
 		`app.MapForwarder("/p/{id}", "http+https://catalog", "/items/{id}");`:         "catalog",
-		`s.AddHttpClient<Orders>(o => o.BaseAddress = new("http://localhost:1"));`:    "",
+		`s.AddHttpClient<Orders>(o => o.BaseAddress = new("http://localhost:1"));`:    "localhost:1",
 		`s.AddHttpClient<Orders>(o => o.BaseAddress = new(c["Orders"]));`:             "",
 		`s.AddHttpClient<Orders>(o => o.BaseAddress = new());`:                        "",
 		`s.AddHttpClient<Orders>(o => o.Name = new("orders"));`:                       "",

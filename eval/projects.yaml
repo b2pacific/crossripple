@@ -366,7 +366,7 @@
     Basket: [Catalog]
 - url: https://github.com/aspnetrun/run-aspnetcore-microservices
   commit: e3549abf009c71e8c2550f292f3a8edf110550a1
-  last: true
+  first: 1
   source: the clusters in appsettings.json of the gateway, docker-compose.override.yml, and who publishes and consumes BasketCheckoutEvent
   links:
     YarpApiGateway: [Catalog.API, Basket.API, Ordering.API]
@@ -408,8 +408,52 @@
     AlpineAI.App: [frontend]
 - url: https://github.com/johnph/simple-transaction
   commit: 4dc69862260e30d30925739e6907f0fb9f3a8515
-  last: true
+  first: 0
   source: configuration.json of the gateway with the ports in launchSettings.json, and the address in Program.cs of the console
   links:
     Console: [Gateway.WebApi]
     Gateway.WebApi: [src/Services/Transaction, Identity]
+- url: https://github.com/matjaz-bravc-ctg/AspNetCore-Api-Gateway-Demo
+  commit: 52119aa186c76bf0d08dbe12afa4924733796ea9
+  last: true
+  source: ocelot.json of the gateway, with the ports in launchSettings.json
+  links:
+    Gateway: [Authentication, Catalog, Ledger]
+- url: https://github.com/codingdroplets/DemoMicroserviceSolution
+  commit: ef8ed9793f87ec453356549b8716fa797cd371e3
+  last: true
+  source: ocelot.json of the gateway, and the address in Program.cs of the web page
+  links:
+    ApiGateway: [CustomerWebApi, ProductWebApi, OrderWebApi]
+    BlazorServerWebUI: [ApiGateway]
+- url: https://github.com/sametkayik/ecommerce-microservices
+  commit: 47d571601edda80342b826c161c70ecbcd113366
+  last: true
+  source: ocelot.json of the gateway, with the ports in launchSettings.json, ServiceUrls in appsettings.json, and the authority in Program.cs
+  links:
+    APIGateway: [Ecommerce.Services.ProductAPI, Ecommerce.Services.CartAPI, Ecommerce.Services.CouponAPI, Ecommerce.Services.Identity]
+    Ecommerce.Services.CartAPI: [Ecommerce.Services.CouponAPI, Ecommerce.Services.Identity]
+    Ecommerce.Services.CouponAPI: [Ecommerce.Services.Identity]
+    Ecommerce.Services.ProductAPI: [Ecommerce.Services.Identity]
+    Ecommerce.Web: [Ecommerce.Services.ProductAPI, Ecommerce.Services.CartAPI, Ecommerce.Services.CouponAPI, Ecommerce.Services.Identity]
+- url: https://github.com/nazarr43/BankAPI
+  commit: d0914a8e26ce7381c13983baf00008746d2c7dcf
+  last: true
+  source: the clusters in appsettings.json of the gateway, with the ports in launchSettings.json, and BaseAddress in appsettings.Development.json
+  links:
+    ReverseProxy: [UserActivity, WebAPI]
+    UserActivity: [WebAPI]
+- url: https://github.com/m-jovanovic/yarp-api-gateway-sample
+  commit: c7816758abedbe1de5c26f104d96efc146921fc1
+  last: true
+  source: the clusters in appsettings.json of the gateway, with the ports in launchSettings.json
+  links:
+    Yarp.Gateway: [Users.Api, Products.Api]
+- url: https://github.com/quytrandev/sd4261_msa-handson
+  commit: cafdd1b1cd2e46fb109a1a50323df34a97d24548
+  last: true
+  source: the clusters in appsettings.json of the gateway, with the ports in launchSettings.json, the settings in docker-compose.yaml, and who publishes and consumes which message
+  links:
+    MSA.ReverseProxy: [MSA.IdentityServer, MSA.ProductService]
+    MSA.OrderService: [MSA.ProductService]
+    MSA.ProductService: [MSA.IdentityServer]
