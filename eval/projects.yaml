@@ -280,7 +280,7 @@
     store: [invoice, notification]
 - url: https://github.com/eacdy/spring-cloud-yes
   commit: ab99a89d97b9870918b559ad54cb77bf3825f5d3
-  last: true
+  first: 2
   source: the annotation EnableZuulProxy of zuul-server, without routes in its settings, the names of the others, and the Feign clients
   links:
     zuul-server: [ms-consumer-sample, ms-content-sample-mybatis]
@@ -306,3 +306,26 @@
     xbin-store-cloud-web-search: [xbin-store-cloud-service-search]
     xbin-store-cloud-web-sso: [xbin-store-cloud-service-sso, xbin-store-cloud-service-notify]
     xbin-store-cloud-service-order: [xbin-store-cloud-service-sso]
+- url: https://github.com/spencergibb/myfeed
+  commit: 666a51d38557cb4b51486ff84437bb7cb66d0885
+  last: true
+  source: the Feign client and the addresses in the code; the routes of the router are in another repository
+  links:
+    myfeed-ui: [myfeed-user, myfeed-feed]
+    myfeed-feed: [myfeed-user]
+    myfeed-admin: [myfeed-user]
+- url: https://github.com/RainbowForest/e-commerce-microservices
+  commit: a8a6d338f112b309521bebbd595ed335b4c104a9
+  last: true
+  source: the routes in application.properties of the gateway, and the Feign clients
+  links:
+    api-gateway: [user-service, product-catalog-service, order-service, product-recommendation-service]
+    order-service: [product-catalog-service, user-service]
+    product-recommendation-service: [product-catalog-service, user-service]
+- url: https://github.com/niccotte404/microservices
+  commit: ab7d231fd8ddea20c9ab44616dcb1222bff8edfa
+  last: true
+  source: the route in application.properties of the gateway, and which class has a field for which Feign client
+  links:
+    api-gateway: [client]
+    client: [fraud, notification]

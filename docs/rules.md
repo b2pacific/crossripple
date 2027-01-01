@@ -39,6 +39,7 @@ Files can hold more than one rule, with `---` between them.
 | `default` | the path if there is none, as in `@GetMapping` without a text |
 | `method` | where the HTTP method is, the first that fits: like `path`, or `name` (the name of the function, as in `client.get`), `receiver`, `path` (as in `"GET /orders"`), or a fixed one such as `"=GET"` |
 | `class` | annotations of the class whose path stands in front |
+| `inside`, `outside` | annotations that the class of the function must have, or must not have |
 | `rooted` | `true` if a path that begins with `/` does not get the one of the class in front |
 | `beside`, `unless` | other annotations of the same function: those that can have the path, and those for which the rule is not used |
 | `base` | arguments that a client is made with and that have the address of all its calls, such as `base_url` |

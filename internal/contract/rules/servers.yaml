@@ -2,7 +2,7 @@
 id: spring
 languages: [java]
 needs: [org.springframework]
-without: [FeignClient]
+outside: [FeignClient]
 kind: http
 role: provides
 annotation: [GetMapping, PostMapping, PutMapping, DeleteMapping, PatchMapping, RequestMapping]
