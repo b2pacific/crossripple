@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 39 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 45 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **seventeen projects that nothing was changed for**, it finds **93 of 107** links between services. Eleven of them were chosen to try something new; the other six are at 27 of 39.
-- On the twenty-two projects that led to improvements, it finds 172 of 198. That number is flattering, as the code was corrected with them.
+- On **twenty-two projects that nothing was changed for**, it finds **128 of 144** links between services. Many of them were chosen to try something new. C# without .NET Aspire is weak: 2 of 11 in three projects.
+- On the twenty-three projects that led to improvements, it finds 181 of 207. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -281,6 +281,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | gRPC | clients and servers in all six languages |
 | Dubbo | services and references with annotations in Java; by the name of the interface |
 | Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, with routes in YAML or `.properties`, or in Java with `RouteLocatorBuilder`; also in the files of Spring Cloud Config; without written routes, the programs of the same repository that the gateway can find in a registry |
+| .NET Aspire | the programs in the code of the host, and which of them get the address of another one with `WithReference` or `WithEnvironment` |
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
 | git | messages of commits |
@@ -323,6 +324,7 @@ What a token does not open is left out of every answer, also of the map and of t
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.
 - Two Dubbo services with the same interface, but another group or version, are not told apart. Services in XML files are not read.
+- In .NET, gateways with YARP or Ocelot, interfaces of Refit and messages with MassTransit are not read yet.
 - Routes of Spring Cloud Gateway that are written with `GatewayRouterFunctions` are not read.
 - A topic whose name comes only from a setting is matched if the setting has a default, or if it is a `destination` of Spring Cloud Stream. Messages that Debezium makes from a table are not seen.
 - Search compares all vectors, without an approximate index. That is exact, and was tried with about ten thousand pieces of code, not with millions.

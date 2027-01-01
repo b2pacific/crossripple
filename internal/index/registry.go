@@ -57,9 +57,9 @@ func registry(ctx context.Context, tx pgx.Tx, repo int64) error {
 		return nil
 	}
 	rows, err = tx.Query(ctx, `SELECT DISTINCT f.service, l.key FROM link l JOIN file f ON f.id = l.file_id
-		WHERE l.repo_id = $1 AND l.role = 'named' AND NOT f.test
+		WHERE l.repo_id = $1 AND l.role = 'named' AND NOT f.test AND l.rule <> $2
 		AND EXISTS (SELECT FROM link p JOIN file o ON o.id = p.file_id WHERE p.repo_id = $1 AND o.service = f.service AND p.role = 'provides' AND p.kind = 'http' AND NOT o.test)
-		ORDER BY 1, 2`, repo)
+		ORDER BY 1, 2`, repo, contract.Referred)
 	if err != nil {
 		return err
 	}

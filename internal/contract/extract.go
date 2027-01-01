@@ -161,7 +161,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			out = append(out, l)
 		}
 	}
-	return slices.Concat(out, rs.springTypes(f), javaVariables(f), streamCode(f), zuulProxies(f), gatewayCode(f))
+	return slices.Concat(out, rs.springTypes(f), javaVariables(f), streamCode(f), zuulProxies(f), gatewayCode(f), aspireHost(f))
 }
 
 // annotated are the arguments of the annotations of a symbol with these names.
@@ -492,7 +492,7 @@ func fileRoutes(f *source.File) []Link {
 func addresses(f *source.File, have []Link) []Link {
 	var out []Link
 	add := func(v source.Value, line, symbol int) {
-		if !v.Known || !strings.HasPrefix(v.Text, "http://") && !strings.HasPrefix(v.Text, "https://") {
+		if !v.Known || !webAddress.MatchString(v.Text) {
 			return
 		}
 		l, _ := httpLink(Uses, "", v.Text)
@@ -540,6 +540,9 @@ func addresses(f *source.File, have []Link) []Link {
 	}
 	return out
 }
+
+// webAddress also fits https+http://orders, where .NET takes what there is.
+var webAddress = regexp.MustCompile(`^(?:https?\+)?https?://`)
 
 var urlName = regexp.MustCompile(`(?i)(url|uri|endpoint)$`)
 

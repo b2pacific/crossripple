@@ -112,6 +112,15 @@ func (r *reader) value(n *sitter.Node) Value {
 		}
 		return v
 	}
+	if kind == "implicit_object_creation_expression" { // Address = new("http://orders")
+		if args := child(n, "argument_list"); args != nil {
+			if cs := children(args); len(cs) == 1 && cs[0].NamedChildCount() == 1 {
+				if v := r.value(cs[0].NamedChild(0)); v.Known && strings.Contains(v.Text, "://") {
+					return v
+				}
+			}
+		}
+	}
 	if slices.Contains(r.l.calls, kind) {
 		return r.made(n)
 	}

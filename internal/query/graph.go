@@ -79,6 +79,9 @@ func (q Reader) Graph(ctx context.Context) (*Graph, error) {
 		l := &Link{}
 		err := r.Scan(&l.Repo, &l.Service, &l.Path, &l.Line, &l.Symbol, &l.Test, &l.symbol, &l.Kind, &l.Role, &l.Key, &l.c.Method, &l.c.Path, &l.Host, &l.c.Open, &l.c.To, &l.Rule)
 		l.c.Kind, l.c.Role, l.c.Key, l.c.Host, l.c.Rule = l.Kind, contract.Role(l.Role), l.Key, l.Host, l.Rule
+		if l.Rule == contract.Referred { // the host has it, and it is about another program
+			l.Service, l.c.To = l.c.To, ""
+		}
 		return l, err
 	})
 	if err != nil {
@@ -190,6 +193,9 @@ func end(l contract.Link) string {
 		s, _, _ := strings.Cut(l.Key, "/")
 		return l.Kind + s
 	}
+	if l.AnyCase() {
+		l.Path = strings.ToLower(l.Path)
+	}
 	p := l.Path
 	for strings.HasSuffix(p, "/{}") {
 		p = strings.TrimSuffix(p, "/{}")
@@ -212,8 +218,13 @@ func ends(l contract.Link) []string {
 	all := []string{l.Kind}
 	parts := strings.Split(strings.Trim(l.Path, "/"), "/")
 	for i, p := range parts {
-		if p != "" && p != "{}" {
-			all = append(all, l.Kind+p+strings.Repeat("/{}", len(parts)-1-i))
+		if p == "" || p == "{}" {
+			continue
+		}
+		rest := strings.Repeat("/{}", len(parts)-1-i)
+		all = append(all, l.Kind+p+rest)
+		if low := strings.ToLower(p); low != p { // for servers to which that is the same
+			all = append(all, l.Kind+low+rest)
 		}
 	}
 	return all
@@ -252,7 +263,7 @@ func (g *Graph) join() {
 		return false
 	}
 	for _, u := range g.Links {
-		if u.Role != string(contract.Uses) {
+		if u.Role != string(contract.Uses) || u.Rule == contract.Referred {
 			continue
 		}
 		h := plain(u.Host)
@@ -515,7 +526,10 @@ func (g *Graph) Services() []Edge {
 			return to
 		}
 		// What a program says about itself counts more than the name of a folder.
-		to := only(g.names, func(o *Link) bool { return plain(o.Key) == plain(l.Host) })
+		to := only(g.names, func(o *Link) bool { return strings.EqualFold(o.Key, l.Host) })
+		if to == nil {
+			to = only(g.names, func(o *Link) bool { return plain(o.Key) == plain(l.Host) })
+		}
 		if to == nil {
 			to = only(g.Links, func(o *Link) bool { return named(o.Service, plain(l.Host)) })
 		}
@@ -523,6 +537,8 @@ func (g *Graph) Services() []Edge {
 		case to == nil:
 		case l.Rule == contract.Found:
 			add(l, to, to.Service, "route "+l.c.Path, 0.5)
+		case l.Rule == contract.Referred:
+			add(l, to, to.Service, "reference to "+l.Host, 0.5)
 		case route:
 			add(l, to, to.Service, "route "+l.c.Path, 1)
 		default:

@@ -94,7 +94,8 @@ func grpcLinks(f *source.File) []Link {
 			continue
 		}
 		for j, x := range f.Symbols {
-			if x.Parent == i && x.Kind == source.Method && x.Name != s.Name && !strings.HasPrefix(x.Name, "_") {
+			if x.Parent == i && x.Kind == source.Method && x.Name != s.Name && !strings.HasPrefix(x.Name, "_") &&
+				(f.Lang != "csharp" || strings.Contains(x.Signature, "override ")) { // the others are its own
 				add(grpcLink(Provides, m[1], x.Name), x.Start, j)
 			}
 		}
@@ -151,6 +152,8 @@ var types = map[string]*regexp.Regexp{
 	"csharp": regexp.MustCompile(`(\w+)\.(\w+)Client\s+(\w+)`),
 }
 
+var netAlias = regexp.MustCompile(`\busing\s+(\w+)\s*=\s*(?:[\w:]+\.)*(\w+)\.(\w+)Client\s*;`)
+
 // clientFields are the services of the fields and parameters whose type is a
 // client, by their names. If a name is there twice, the first one counts.
 func clientFields(f *source.File) map[string]string {
@@ -158,6 +161,16 @@ func clientFields(f *source.File) map[string]string {
 	re := types[f.Lang]
 	if re == nil {
 		return out
+	}
+	if f.Lang == "csharp" { // using BasketClient = Shop.Basket.BasketClient;
+		for _, a := range netAlias.FindAllStringSubmatch(f.Text, -1) {
+			if a[2] != a[3] {
+				continue
+			}
+			for _, m := range regexp.MustCompile(`\b`+a[1]+`\s+(\w+)\s*[;,)=]`).FindAllStringSubmatch(f.Text, -1) {
+				out[m[1]] = a[2]
+			}
+		}
 	}
 	for _, m := range re.FindAllStringSubmatch(f.Text, -1) {
 		name, service := m[1], m[2] // Go

@@ -229,6 +229,9 @@ func Match(use, provider Link) (sure float64, why string) {
 	if use.Method != provider.Method && use.Method != "ANY" && provider.Method != "ANY" {
 		return 0, ""
 	}
+	if provider.AnyCase() {
+		use.Path, provider.Path = strings.ToLower(use.Path), strings.ToLower(provider.Path)
+	}
 	method := 1.0
 	if use.Method != provider.Method {
 		method = 0.9 // one of them does not say which method
@@ -250,6 +253,9 @@ func Match(use, provider Link) (sure float64, why string) {
 	}
 	return 0, ""
 }
+
+// AnyCase says whether /Orders and /orders are the same for a server.
+func (l Link) AnyCase() bool { return strings.HasPrefix(l.Rule, "aspnet") }
 
 func split(p string) []string {
 	p = strings.Trim(p, "/")
@@ -288,6 +294,9 @@ func known(parts []string) (n int) {
 func MatchBelow(use, provider Link) (sure float64, why string) {
 	if use.Kind != HTTP || provider.Kind != HTTP || use.Method != provider.Method && use.Method != "ANY" && provider.Method != "ANY" {
 		return 0, ""
+	}
+	if provider.AnyCase() {
+		use.Path, provider.Path = strings.ToLower(use.Path), strings.ToLower(provider.Path)
 	}
 	a, b := split(use.Path), split(provider.Path)
 	n := len(a) - len(b)
