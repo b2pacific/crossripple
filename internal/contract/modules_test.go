@@ -28,6 +28,9 @@ func repo(t *testing.T, files map[string]string) string {
 	var out []string
 	for _, p := range names {
 		for _, l := range rules.Extract(source.Parse(p, []byte(files[p])), consts) {
+			if l.Role == IsType {
+				continue // no contract
+			}
 			s := p + " " + l.Key
 			if l.Host != "" {
 				s += " @" + l.Host
@@ -102,6 +105,9 @@ func TestClients(t *testing.T) {
 			"a.go GET /orders/{} @orders"},
 		"feign below a path": {map[string]string{"A.java": "import org.springframework.cloud.openfeign.FeignClient;\n@FeignClient(\"orders\")\n@RequestMapping(\"/api\")\ninterface A { @GetMapping(\"/x\") X x(); }\n"},
 			"A.java GET /api/x @orders"},
+		"feign with a path": {map[string]string{"A.java": "import org.springframework.cloud.openfeign.FeignClient;\n@FeignClient(name = \"orders\", path = \"v1/orders\")\ninterface A {\n  @GetMapping(\"list\") X x();\n  @PostMapping X add();\n}\n",
+			"B.java": "import org.springframework.cloud.openfeign.FeignClient;\n@FeignClient(\"stock\")\ninterface B {\n  @GetMapping(\"items\") X x();\n  @GetMapping X all();\n}\n"},
+			"A.java GET /v1/orders/list @orders\nA.java POST /v1/orders @orders\nB.java GET /items @stock"},
 	} {
 		if got := repo(t, tc.files); got != tc.want {
 			t.Errorf("%s:\n%s\n\nwant:\n%s", name, got, tc.want)

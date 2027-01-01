@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "17"
+const version = "18"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -770,7 +770,7 @@ func write(ctx context.Context, tx pgx.Tx, repo int64, files []*file, changed []
 			symbolID += int64(len(f.code.Symbols))
 			seen := map[string]bool{}
 			for _, c := range f.code.Calls {
-				key := fmt.Sprint(c.Symbol, c.Name)
+				key := fmt.Sprintf("%d %s %s", c.Symbol, c.Name, c.Receiver)
 				if c.Symbol >= 0 && c.Name != "" && len(c.Name) < 200 && !seen[key] {
 					seen[key] = true
 					callRows = append(callRows, []any{id, first + int64(c.Symbol), c.Name, c.Receiver, c.Line})
