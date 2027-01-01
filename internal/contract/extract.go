@@ -144,7 +144,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			}
 		}
 	}
-	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f), addresses(f, out)) {
+	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f), addresses(f, out), rs.springTypes(f)) {
 		same := func(x Link) bool {
 			return x.Kind == l.Kind && x.Role == l.Role && x.Key == l.Key && x.Symbol == l.Symbol && x.Host == l.Host
 		}

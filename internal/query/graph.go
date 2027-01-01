@@ -88,7 +88,7 @@ func (q Reader) Graph(ctx context.Context) (*Graph, error) {
 		if l.Role == string(contract.Named) && !l.Test {
 			g.names = append(g.names, l)
 		}
-		return l.Role == string(contract.Named)
+		return l.Role == string(contract.Named) || l.Role == string(contract.IsType)
 	})
 	if err := q.methods(ctx, g); err != nil {
 		return nil, err
@@ -371,7 +371,7 @@ func (g *Graph) Uses(l *Link) []Match { return g.uses[l] }
 func (g *Graph) Declared(repo string) []Match {
 	var out []Match
 	for _, d := range g.Links {
-		if d.Repo != repo || d.Test || d.Role != string(contract.Declares) {
+		if d.Repo != repo || d.Test || !d.specified() {
 			continue
 		}
 		d := *d
@@ -443,9 +443,15 @@ func (g *Graph) Declared(repo string) []Match {
 	return out
 }
 
+// specified says whether a link is in a file such as OpenAPI, and not at an
+// interface in the code.
+func (l *Link) specified() bool {
+	return l.Role == string(contract.Declares) && l.Rule != "spring"
+}
+
 func (g *Graph) declares(repo, key string) bool {
 	return slices.ContainsFunc(g.Links, func(l *Link) bool {
-		return l.Repo == repo && l.Role == string(contract.Declares) && l.Key == key
+		return l.Repo == repo && l.specified() && l.Key == key
 	})
 }
 

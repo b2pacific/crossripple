@@ -361,3 +361,54 @@ func TestAddresses(t *testing.T) {
 		t.Errorf("%s\nwant\n%s", got, want)
 	}
 }
+
+func TestSpringTypes(t *testing.T) {
+	rules, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const head = "import org.springframework.web.bind.annotation.*;\n"
+	for src, want := range map[string]string{
+		"@RestController\n@RequestMapping({\"/v1\"})\npublic class A extends com.x.Base<Map<K, V>> implements Api<Item>, com.x.Other {\n}": "A controller /v1 true Base,Api,Other",
+		"@RestController class A implements Api { @GetMapping(\"/x\") int x() { return 1; } }":                                             "A controller  false Api",
+		"@RequestMapping(produces = \"a/b\") @Controller class A implements Api {}":                                                        "A controller  true Api",
+		"@Service class A implements Api {}":                                      "",
+		"@RestController class A {}":                                              "",
+		"@RequestMapping(\"items\") public interface Api extends One, Two<X> {}":  "Api interface /items true One,Two",
+		"@RestController record A(Service implementsIt, int b) implements Api {}": "A controller  false Api",
+		"/** class A { */ sealed interface Api permits B {}":                      "Api interface  false ",
+	} {
+		var got []string
+		for _, l := range rules.Extract(source.Parse("a.java", []byte(head+src)), Consts{}) {
+			if l.Role == IsType {
+				got = append(got, fmt.Sprintf("%s %s %s %v %s", l.Key, l.Method, l.Path, l.Open, l.To))
+			}
+		}
+		if g := strings.Join(got, "; "); g != want {
+			t.Errorf("%s\n got %q\nwant %q", src, g, want)
+		}
+	}
+}
+
+// Java can put an address together with functions.
+func TestJoined(t *testing.T) {
+	rules, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := source.Parse("a.java", []byte(`import org.springframework.web.reactive.function.client.WebClient;
+class A {
+  private final String base;
+  private final String Q = "?id=";
+  A(String host) { base = "http://".concat(host); }
+  void a(int id) { var url = base.concat("/orders").concat(Q).concat(valueOf(id)); client.get().uri(url).retrieve(); }
+  void b(int id) { var url = UriComponentsBuilder.fromUriString(base.concat("/users/").concat("{id}?all={all}")).build(id, true); client.get().uri(url).retrieve(); }
+  void c(int id) { client.post().uri(UriComponentsBuilder.fromHttpUrl("http://pay/v1").path("/bills/{id}").queryParam("x", 1).buildAndExpand(id).toUri()).retrieve(); }
+  void d(String s) { client.get().uri(other.concat(s)).retrieve(); }
+}
+`))
+	want := "6 uses GET /orders open in A.a\n7 uses GET /users/{} open in A.b\n8 uses POST /v1/bills/{} @pay in A.c"
+	if got := links(rules.Extract(f, Consts{})); got != want {
+		t.Errorf("%s\nwant\n%s", got, want)
+	}
+}
