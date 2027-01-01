@@ -18,7 +18,7 @@ func Spec(path, text string) []Link {
 	for _, n := range Names(path, text) {
 		out = append(out, Link{Kind: "name", Role: Named, Key: n, Host: n, Line: 1, Rule: "spring-name"})
 	}
-	return slices.Concat(out, spec(path, text), streamBindings(path, text), registrySettings(path, text), netSettings(path, text))
+	return slices.Concat(out, spec(path, text), streamBindings(path, text), registrySettings(path, text), netSettings(path, text), appAddresses(path, text))
 }
 
 var (

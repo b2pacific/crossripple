@@ -22,10 +22,11 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 51 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 54 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **twenty-six projects that nothing was changed for**, it finds **152 of 163** links between services. Twenty of them were chosen to try something new; the other six are at 27 of 32.
-- On the twenty-five projects that led to improvements, it finds 188 of 216. That number is flattering, as the code was corrected with them.
+- On **twenty-three projects that nothing was changed for**, it finds **147 of 158** links between services. Projects that showed a problem are not among them.
+- On the thirty-one projects that led to improvements, it finds 227 of 261. That number is flattering, as the code was corrected with them.
+- On the last three that were added, it found 18 of 40 at first. That is what a new kind of project can look like.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -276,7 +277,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 |---|---|
 | Languages | Java, C#, Python, Go, JavaScript, TypeScript, and the scripts in Vue and Svelte files |
 | Servers | Spring (also with the endpoints at an interface in the same repository), ASP.NET, NestJS, Express, Fastify, Next.js, Flask, FastAPI, Go `net/http`, chi, gin, echo and similar |
-| Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign (also with the client in a library of the same repository), OkHttp, HttpClient, and some generated clients (Kiota, OpenAPI for TypeScript) |
+| Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign (also with the client in a library of the same repository), OkHttp, HttpClient (also with the address in `appsettings.json`), and some generated clients (Kiota, OpenAPI for TypeScript) |
 | Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; Spring Cloud Stream, with the topics in YAML or `.properties`; by the name of the topic or queue |
 | gRPC | clients and servers in all six languages |
 | Dubbo | services and references with annotations in Java; by the name of the interface |
@@ -324,7 +325,7 @@ What a token does not open is left out of every answer, also of the map and of t
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.
 - Two Dubbo services with the same interface, but another group or version, are not told apart. Services in XML files are not read.
-- In .NET, interfaces of Refit, messages with MassTransit, and addresses that are only in `appsettings.json` are not read yet.
+- In .NET, interfaces of Refit and messages with MassTransit or Azure Service Bus are not read yet. Addresses in `appsettings.json` count if the code of the repository uses their key for more than redirects or CORS.
 - Routes of Spring Cloud Gateway that are written with `GatewayRouterFunctions` are not read.
 - A topic whose name comes only from a setting is matched if the setting has a default, or if it is a `destination` of Spring Cloud Stream. Messages that Debezium makes from a table are not seen.
 - Search compares all vectors, without an approximate index. That is exact, and was tried with about ten thousand pieces of code, not with millions.

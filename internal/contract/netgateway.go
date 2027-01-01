@@ -35,11 +35,27 @@ func netSettings(path, text string) []Link {
 		return nil
 	}
 	ports := strings.EqualFold(filepath.Base(path), "launchSettings.json")
-	yarp, ocelot := strings.Contains(text, "ReverseProxy"), strings.Contains(text, "DownstreamPathTemplate")
+	low := strings.ToLower(text)
+	yarp, ocelot := strings.Contains(low, `"clusters"`) && strings.Contains(low, `"destinations"`), strings.Contains(text, "DownstreamPathTemplate")
 	if !ports && !yarp && !ocelot {
 		return nil
 	}
-	// .NET allows comments. They become spaces, so that the lines stay as they are.
+	root, ok := netJSON(text)
+	if !ok {
+		return nil
+	}
+	switch {
+	case ports:
+		return launchPorts(root)
+	case ocelot:
+		return ocelotRoutes(root)
+	}
+	return yarpRoutes(root, 0)
+}
+
+// netJSON reads a file with settings. .NET allows comments in it. They become
+// spaces, so that the lines stay as they are.
+func netJSON(text string) (setting, bool) {
 	text = jsonNote.ReplaceAllStringFunc(strings.TrimPrefix(text, "\ufeff"), func(s string) string {
 		if s[0] == '"' {
 			return s
@@ -48,16 +64,9 @@ func netSettings(path, text string) []Link {
 	})
 	var doc yaml.Node
 	if yaml.Unmarshal([]byte(text), &doc) != nil || len(doc.Content) == 0 {
-		return nil
+		return setting{}, false
 	}
-	root := setting{doc.Content[0]}
-	switch {
-	case ports:
-		return launchPorts(root)
-	case ocelot:
-		return ocelotRoutes(root)
-	}
-	return yarpRoutes(root)
+	return setting{doc.Content[0]}, true
 }
 
 // A setting is a node of a file with settings, whose keys can be in any case.
@@ -159,9 +168,14 @@ func netRoute(rule, path, to, host string, line int) (Link, bool) {
 }
 
 // yarpRoutes reads the routes of YARP. They and the clusters are maps, and were
-// lists in the first versions.
-func yarpRoutes(root setting) (out []Link) {
-	proxy := root.get("ReverseProxy")
+// lists in the first versions. The section with both can have any name.
+func yarpRoutes(proxy setting, depth int) (out []Link) {
+	if proxy.get("Clusters").Node == nil || proxy.get("Routes").Node == nil {
+		if proxy.Node != nil && proxy.Kind == yaml.MappingNode && depth < 4 {
+			proxy.each(func(_ string, s setting) { out = append(out, yarpRoutes(s, depth+1)...) })
+		}
+		return out
+	}
 	type target struct{ host, path string }
 	clusters := map[string][]target{}
 	proxy.get("Clusters").each(func(id string, c setting) {

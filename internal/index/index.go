@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "26"
+const version = "27"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -287,6 +287,9 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 			return err
 		}
 		if err := aspire(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := netSettings(ctx, tx, id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE repo SET version = $2, consts = $3, indexed_at = now() WHERE id = $1`, id, now, constsNow)
@@ -593,7 +596,7 @@ func registered(root string, paths []string) map[string][]string {
 			continue
 		}
 		if b, err := dir.ReadFile(p); err == nil {
-			if n := contract.Names(p, strings.ToValidUTF8(string(b), "")); len(n) > 0 {
+			if n := contract.Names(p, strings.ToValidUTF8(string(source.Decode(b)), "")); len(n) > 0 {
 				out[p] = n
 			}
 		}
@@ -644,6 +647,7 @@ func readAll(ctx context.Context, root string, paths []string, plain bool, chang
 			}
 			return
 		}
+		b = source.Decode(b)
 		if err != nil || bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
 			return
 		}

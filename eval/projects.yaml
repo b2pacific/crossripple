@@ -375,7 +375,7 @@
     Ordering.API: [Basket.API]
 - url: https://github.com/binarythistle/S04E03---.NET-Microservices-Course-
   commit: 4e6bf64142ec1cec13f648a5ea396f3328d08cbe
-  last: true
+  first: 1
   source: the addresses in appsettings.Production.json, and the exchange of RabbitMQ
   links:
     PlatformService: [CommandsService]
@@ -428,7 +428,7 @@
     BlazorServerWebUI: [ApiGateway]
 - url: https://github.com/sametkayik/ecommerce-microservices
   commit: 47d571601edda80342b826c161c70ecbcd113366
-  last: true
+  first: 11
   source: ocelot.json of the gateway, with the ports in launchSettings.json, ServiceUrls in appsettings.json, and the authority in Program.cs
   links:
     APIGateway: [Ecommerce.Services.ProductAPI, Ecommerce.Services.CartAPI, Ecommerce.Services.CouponAPI, Ecommerce.Services.Identity]
@@ -438,7 +438,7 @@
     Ecommerce.Web: [Ecommerce.Services.ProductAPI, Ecommerce.Services.CartAPI, Ecommerce.Services.CouponAPI, Ecommerce.Services.Identity]
 - url: https://github.com/nazarr43/BankAPI
   commit: d0914a8e26ce7381c13983baf00008746d2c7dcf
-  last: true
+  first: 2
   source: the clusters in appsettings.json of the gateway, with the ports in launchSettings.json, and BaseAddress in appsettings.Development.json
   links:
     ReverseProxy: [UserActivity, WebAPI]
@@ -451,9 +451,41 @@
     Yarp.Gateway: [Users.Api, Products.Api]
 - url: https://github.com/quytrandev/sd4261_msa-handson
   commit: cafdd1b1cd2e46fb109a1a50323df34a97d24548
-  last: true
+  first: 3
   source: the clusters in appsettings.json of the gateway, with the ports in launchSettings.json, the settings in docker-compose.yaml, and who publishes and consumes which message
   links:
     MSA.ReverseProxy: [MSA.IdentityServer, MSA.ProductService]
     MSA.OrderService: [MSA.ProductService]
     MSA.ProductService: [MSA.IdentityServer]
+- url: https://github.com/bhrugen/Mango_Microservices
+  commit: 62adef5f14bede0ee9767e91142258f06cdf1ad4
+  last: true
+  source: ServiceUrls and TopicAndQueueNames in appsettings.json, and ocelot.json, with the ports in launchSettings.json
+  links:
+    Mango.GatewaySolution: [Mango.Services.ProductAPI, Mango.Services.CouponAPI, Mango.Services.ShoppingCartAPI, Mango.Services.OrderAPI]
+    Mango.Web: [Mango.Services.AuthAPI, Mango.Services.CouponAPI, Mango.Services.ProductAPI, Mango.Services.ShoppingCartAPI, Mango.Services.OrderAPI]
+    Mango.Services.OrderAPI: [Mango.Services.ProductAPI]
+    Mango.Services.ShoppingCartAPI: [Mango.Services.ProductAPI, Mango.Services.CouponAPI]
+    Mango.Services.EmailAPI: [Mango.Services.ShoppingCartAPI, Mango.Services.AuthAPI, Mango.Services.OrderAPI]
+    Mango.Services.RewardAPI: [Mango.Services.OrderAPI]
+- url: https://github.com/desenvolvedor-io/dev-store
+  commit: 8e88a0c4b836d7f43f2c11bb47bab5650ce74763
+  first: 1
+  source: the addresses in appsettings.Development.json, with the ports in launchSettings.json; without the page that shows which programs run
+  links:
+    DevStore.WebApp.MVC: [DevStore.Identity.API, DevStore.Catalog.API, DevStore.Customers.API, DevStore.Bff.Checkout]
+    DevStore.Bff.Checkout: [DevStore.ShoppingCart.API, DevStore.Catalog.API, DevStore.Customers.API, DevStore.Billing.API, DevStore.Orders.API, DevStore.Identity.API]
+    DevStore.Billing.API: [DevStore.Identity.API]
+    DevStore.Catalog.API: [DevStore.Identity.API]
+    DevStore.Customers.API: [DevStore.Identity.API]
+    DevStore.Orders.API: [DevStore.Identity.API]
+    DevStore.ShoppingCart.API: [DevStore.Identity.API]
+- url: https://github.com/evangelosvlachos96-dotcom/booking-microservices
+  commit: 40789dcb8a17b5503ef5d61db408d9c6f8de6602
+  first: 5
+  source: the addresses in appsettings.json, with the ports in launchSettings.json, and who sends and handles UserCreated
+  links:
+    ApiGateway: [Flight.Api, Identity.Api, Passenger.Api, Booking.Api]
+    Booking.Api: [Identity.Api, Flight.Api, Passenger.Api]
+    Flight.Api: [Identity.Api]
+    Passenger.Api: [Identity.Api]
