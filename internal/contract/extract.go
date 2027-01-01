@@ -60,7 +60,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 		}
 		if len(r.Annotation) > 0 {
 			for i, s := range f.Symbols {
-				if s.Kind == source.Class {
+				if s.Kind == source.Class || !r.fits(f, i) {
 					continue
 				}
 				for _, a := range s.Annotations {
@@ -360,8 +360,21 @@ func (r *Rule) classes(f *source.File, symbol int) []string {
 				return out
 			}
 		}
+		if f.Lang == "java" && f.Symbols[p].Kind == source.Class {
+			break // Spring does not look at the class around it
+		}
 	}
 	return nil
+}
+
+// fits says whether the class around a function has the right annotations.
+func (r *Rule) fits(f *source.File, symbol int) bool {
+	p := f.Symbols[symbol].Parent
+	for p >= 0 && f.Symbols[p].Kind != source.Class {
+		p = f.Symbols[p].Parent
+	}
+	has := func(names []string) bool { return p >= 0 && annotated(f.Symbols[p], names) != nil }
+	return (len(r.Inside) == 0 || has(r.Inside)) && !has(r.Outside)
 }
 
 // service is the name in an annotation such as FeignClient("orders"), and the path

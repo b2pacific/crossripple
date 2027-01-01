@@ -52,6 +52,10 @@ type Rule struct {
 
 	// Class is the annotation of a class that has the first part of the path.
 	Class []string `yaml:"class"`
+	// Inside and Outside are annotations that the nearest class must have, or must
+	// not have.
+	Inside  []string `yaml:"inside"`
+	Outside []string `yaml:"outside"`
 	// Service is the annotation of a class that names the service it calls.
 	Service []string `yaml:"service"`
 	// Group are the calls that make a router with a first part of the path, and
@@ -151,7 +155,7 @@ func (r *Rule) check() (err error) {
 			return fmt.Errorf("there is no language %q", l)
 		}
 	}
-	for _, p := range slices.Concat(r.Annotation, r.Call, r.Literal, r.Class, r.Group, r.Beside, r.Unless) {
+	for _, p := range slices.Concat(r.Annotation, r.Call, r.Literal, r.Class, r.Group, r.Beside, r.Unless, r.Inside, r.Outside) {
 		if _, err := path.Match(p, ""); err != nil {
 			return fmt.Errorf("%q: %w", p, err)
 		}

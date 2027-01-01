@@ -1,6 +1,6 @@
 # Results
 
-Measured on 2 January 2027 with `make eval`, on 32 public projects at fixed commits.
+Measured on 2 January 2027 with `make eval`, on 35 public projects at fixed commits.
 
 ## Links between services
 
@@ -37,15 +37,18 @@ For each project, the true links were written down from its deployment files, su
 | spring-cloud-stream-microservice-communication | 4 | 4 | this is it | 4 of 4 | 0 |
 | event-stream-processing-microservices | 21 | 14 | 14 | 14 of 21 | 0 |
 | e-commerce-microservice | 2 | 2 | this is it | 2 of 2 | 0 |
-| spring-cloud-yes | 3 | 2 | this is it | 2 of 3 | 1 |
+| spring-cloud-yes | 3 | 3 | 2 | 3 of 3 | 1 |
 | sample-spring-hystrix | 3 | 3 | this is it | 3 of 3 | 0 |
 | xbin-store-cloud | 26 | 24 | this is it | 24 of 26 | 3 |
-| **All that led to changes** | 192 | 166 |  | 166 of 206 | 24 |
-| **All that came last** | 81 | 66 |  | 66 of 81 | 12 |
+| myfeed | 4 | 4 | this is it | 4 of 4 | 4 |
+| e-commerce-microservices | 8 | 8 | this is it | 8 of 8 | 0 |
+| microservices | 3 | 2 | this is it | 2 of 3 | 0 |
+| **All that led to changes** | 195 | 169 |  | 169 of 209 | 25 |
+| **All that came last** | 93 | 78 |  | 78 of 93 | 15 |
 
-**The number to trust is the last row: 66 of 81.** Nothing was changed because of what these twelve projects showed. Ten of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest six were chosen because they use what had just been added: two have Spring Cloud Stream (8 of 8) and four have a gateway without written routes (31 of 34). The other six are at 27 of 39, which is closer to what to expect from a project that was not chosen for this.
+**The number to trust is the last row: 78 of 93.** Nothing was changed because of what these fourteen projects showed. Twelve of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest eight were chosen because they use what had just been added or corrected: two have Spring Cloud Stream (8 of 8), three have a gateway without written routes (29 of 31) and three have Feign clients (14 of 15). The other six are at 27 of 39, which is closer to what to expect from a project that was not chosen for this.
 
-The other projects were used to improve crossripple. Eighteen of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 61 of 170 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry. That is why 166 of 192 is found now, and why this number says little about your code.
+The other projects were used to improve crossripple. Nineteen of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 63 of 173 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry. That is why 169 of 195 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -71,10 +74,11 @@ What was missed, and what was found although it is not in the list:
 - killbug, not in the list: killbug-frontend → killbug-auth, killbug-frontend → killbug-bounty, killbug-frontend → killbug-chat, killbug-frontend → killbug-index, killbug-frontend → killbug-user, killbug-frontend → killbug_question
 - saga-pattern-microservices, missed: customer-service → order-service, inventory-service → order-service, order-service → customer-service, order-service → inventory-service
 - event-stream-processing-microservices, missed: account-web → account-worker, order-web → order-worker, order-worker → payment-web, order-worker → warehouse-web, payment-web → payment-worker, warehouse-web → warehouse-worker, warehouse-worker → order-web
-- spring-cloud-yes, missed: zuul-server → ms-consumer-sample
 - spring-cloud-yes, not in the list: zuul-server → hystrix-dashboard
 - xbin-store-cloud, missed: xbin-store-cloud-web-portal → xbin-store-cloud-service-portal, xbin-store-cloud-zuul → xbin-store-cloud-web-portal
 - xbin-store-cloud, not in the list: xbin-store-cloud-web-item → xbin-store-cloud-service-search, xbin-store-cloud-web-item → xbin-store-cloud-web-search, xbin-store-cloud-web-portal → xbin-store-cloud-web-search
+- myfeed, not in the list: myfeed-router → myfeed-admin, myfeed-router → myfeed-feed, myfeed-router → myfeed-ui, myfeed-router → myfeed-user
+- microservices, missed: api-gateway → client
 
 Why links are missed:
 
@@ -84,7 +88,7 @@ Why links are missed:
 - **The routes are in another repository.** The gateway of `spring-cloud-microservice-example` gets them from there.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
 
-Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. The six of `killbug-frontend` are of the same kind. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three. `weshop-admin-ui → weshop-admin` is right too, but was left out when the list was written. The links of `weshop-api-gateway` and two of `zuul-server` in `simplemall` go to programs that the gateway finds in the registry. It can send requests there, but nobody may do so, and these links are marked as half sure. The other two of `weshop-admin-ui` are wrong: it calls endpoints that `weshop-admin` does not have, and others have similar ones.
+Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. The six of `killbug-frontend` are of the same kind. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three. `weshop-admin-ui → weshop-admin` is right too, but was left out when the list was written. The links of `weshop-api-gateway`, two of `zuul-server` in `simplemall`, and those of `myfeed-router` go to programs that the gateway finds in the registry. It can send requests there, but nobody may do so, and these links are marked as half sure. The other two of `weshop-admin-ui` are wrong: it calls endpoints that `weshop-admin` does not have, and others have similar ones.
 
 ## Search
 

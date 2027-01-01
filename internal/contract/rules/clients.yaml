@@ -113,16 +113,29 @@ method: [receiver]
 ---
 id: feign
 languages: [java]
-needs: [FeignClient, "@HttpExchange", retrofit2]
+needs: [FeignClient]
+inside: [FeignClient]
 kind: http
 role: uses
-annotation: [GetMapping, PostMapping, PutMapping, DeleteMapping, PatchMapping, RequestMapping, GetExchange, PostExchange, PutExchange, DeleteExchange, GET, POST, PUT, DELETE, PATCH]
+annotation: [GetMapping, PostMapping, PutMapping, DeleteMapping, PatchMapping, RequestMapping]
 receiver: ^$
 path: ["0", value, path]
 method: [name, method]
 default: ""
-class: [RequestMapping, HttpExchange]
+class: [RequestMapping]
 service: [FeignClient]
+---
+id: java-http-interface
+languages: [java]
+needs: ["@HttpExchange", retrofit2]
+kind: http
+role: uses
+annotation: [GetExchange, PostExchange, PutExchange, DeleteExchange, PatchExchange, GET, POST, PUT, DELETE, PATCH]
+receiver: ^$
+path: ["0", value, url]
+method: [name]
+default: ""
+class: [HttpExchange]
 ---
 id: java-http-client
 languages: [java]

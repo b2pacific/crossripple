@@ -223,6 +223,30 @@ interface Stock {
   @GetMapping("/items/{id}")
   Item item(String id);
 }`, `4 uses GET /items/{} @stock-service in Stock.item`},
+		"a controller with a client of Feign": {"A.java", `import org.springframework.cloud.openfeign.EnableFeignClients;
+@EnableFeignClients @RestController @RequestMapping("/shop")
+class Shop {
+  private StockFeignClient client;
+  @GetMapping("/items/{id}")
+  Item item(String id) { return client.item(id); }
+  @FeignClient(name = "stock")
+  interface StockFeignClient {
+    @GetMapping("/stock/{id}")
+    Item item(String id);
+  }
+}`, `9 uses GET /stock/{} @stock in Shop.StockFeignClient.item
+5 provides GET /shop/items/{} in Shop.item`},
+		"an interface for HTTP": {"A.java", `import org.springframework.web.service.annotation.*;
+@HttpExchange("/items")
+interface Stock {
+  @GetExchange("/{id}")
+  Item item(String id);
+}`, `4 uses GET /items/{} in Stock.item`},
+		"retrofit": {"A.java", `import retrofit2.http.*;
+interface Stock {
+  @GET("items/{id}")
+  Call<Item> item(String id);
+}`, `3 uses GET /items/{} in Stock.item`},
 		"fastapi": {"a.py", `from fastapi import APIRouter
 router = APIRouter(prefix="/orders")
 @router.get("/{order_id}")
