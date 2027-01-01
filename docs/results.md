@@ -1,6 +1,6 @@
 # Results
 
-Measured on 1 January 2027 with `make eval`, on 18 public projects at fixed commits.
+Measured on 1 January 2027 with `make eval`, on 20 public projects at fixed commits.
 
 ## Links between services
 
@@ -25,13 +25,15 @@ For each project, the true links were written down from its deployment files, su
 | spring-cloud-microservice-example | 4 | 1 | this is it | 1 of 4 | 0 |
 | spring-cloud-microservice-example-java | 2 | 2 | this is it | 2 of 2 | 0 |
 | weshop | 9 | 8 | 1 | 8 of 9 | 3 |
-| newbee-mall-cloud | 17 | 8 | this is it | 8 of 17 | 0 |
-| **All that led to changes** | 105 | 87 |  | 87 of 119 | 14 |
-| **All that came last** | 38 | 16 |  | 16 of 38 | 2 |
+| newbee-mall-cloud | 17 | 17 | 8 | 17 of 17 | 0 |
+| simplemall | 8 | 4 | this is it | 4 of 8 | 0 |
+| exchange | 25 | 7 | this is it | 7 of 25 | 0 |
+| **All that led to changes** | 122 | 104 |  | 104 of 136 | 14 |
+| **All that came last** | 54 | 19 |  | 19 of 54 | 2 |
 
-**The number to trust is the last row: 16 of 38.** Nothing was changed because of what these six projects showed. Four of them were added later, each time when something was improved for others, and their links were written down before they were measured.
+**The number to trust is the last row: 19 of 54.** Nothing was changed because of what these seven projects showed. Five of them were added later, each time when something was improved for others, and their links were written down before they were measured.
 
-The other projects were used to improve crossripple. Ten of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 20 of 83 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library. That is why 87 of 105 is found now, and why this number says little about your code.
+The other projects were used to improve crossripple. Eleven of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 28 of 100 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files. That is why 104 of 122 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -53,12 +55,13 @@ What was missed, and what was found although it is not in the list:
 - spring-cloud-microservice-example, missed: api-gateway-microservice → movie-microservice, api-gateway-microservice → recommendation-microservice, api-gateway-microservice → users-microservice
 - weshop, missed: weshop-user → weshop-wechat
 - weshop, not in the list: weshop-admin-ui → weshop-admin, weshop-admin-ui → weshop-goods, weshop-admin-ui → weshop-user
-- newbee-mall-cloud, missed: newbee-mall-cloud-gateway-admin → newbee-mall-cloud-goods-web, newbee-mall-cloud-gateway-admin → newbee-mall-cloud-order-web, newbee-mall-cloud-gateway-admin → newbee-mall-cloud-recommend-web, newbee-mall-cloud-gateway-admin → newbee-mall-cloud-user-web, newbee-mall-cloud-gateway-mall → newbee-mall-cloud-goods-web, newbee-mall-cloud-gateway-mall → newbee-mall-cloud-order-web, newbee-mall-cloud-gateway-mall → newbee-mall-cloud-recommend-web, newbee-mall-cloud-gateway-mall → newbee-mall-cloud-shop-cart-web, newbee-mall-cloud-gateway-mall → newbee-mall-cloud-user-web
+- simplemall, missed: zuul-server → account-sevice, zuul-server → order-service, zuul-server → payment-service, zuul-server → product-service
+- exchange, missed: admin → other, admin → trade, admin → wallet, example → user, market → match, market → trade, market → user, robot → market, robot → trade, trade → user, trade → wallet, user → other, user → wallet, wallet → user, ws → user, ws-route → market, ws-route → user, ws-route → ws
 
 Why links are missed:
 
-- **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings. In `microservice`, the gateway learns its routes from a registry while it runs.
-- **Routes of a gateway in `.properties` files** are not read, only the ones in YAML. These are all nine that are missed in `newbee-mall-cloud`.
+- **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings. In `microservice` and `simplemall`, the gateway learns its routes from a registry while it runs.
+- **Programs call each other with Dubbo**, which is not read. Most links that are missed in `exchange` are such calls. The others are topics that are named in the settings of Spring Cloud Stream.
 - **Addresses and topics are put together from settings**, such as `${app.eureka.host}` and the `destination` of Spring Cloud Stream in `Springy-Store-Microservices`.
 - **The routes are in another repository.** The gateway of `spring-cloud-microservice-example` gets them from there.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
@@ -71,7 +74,7 @@ Links that are "not in the list" are not all wrong. `load-gen → cart` in robot
 
 | Search | First result is right | In the first 5 | In the first 10 | Mean time |
 |---|---|---|---|---|
-| words only | 9 of 40 | 16 of 40 | 23 of 40 | 12 ms |
+| words only | 10 of 40 | 16 of 40 | 23 of 40 | 13 ms |
 | words and meaning (`nomic-embed-text`) | 17 of 40 | 27 of 40 | 30 of 40 | 441 ms |
 
 These questions avoid the words of the code on purpose, which is hard for a search by words.

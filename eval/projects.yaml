@@ -167,7 +167,7 @@
     weshop-wechat-ui: [weshop-wechat]
 - url: https://github.com/newbee-ltd/newbee-mall-cloud
   commit: e2f89906e7bb286d89f7f167ddc25bfd30ae9723
-  last: true
+  first: 8
   source: the routes in application.properties of the gateways, and which class has a field for which Feign client
   links:
     newbee-mall-cloud-gateway-admin: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web, newbee-mall-cloud-recommend-web, newbee-mall-cloud-order-web]
@@ -176,3 +176,25 @@
     newbee-mall-cloud-order-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web, newbee-mall-cloud-shop-cart-web]
     newbee-mall-cloud-recommend-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web]
     newbee-mall-cloud-shop-cart-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web]
+- url: https://github.com/maventalker/simplemall
+  commit: 12c5070c4dc0abbae4d78d723c5e51cb43442dd6
+  last: true
+  source: the Feign clients and addresses in front-app, and the services that zuul-server finds in the registry, as its application.properties says
+  links:
+    front-app: [account-sevice, order-service, product-service, payment-service]
+    zuul-server: [account-sevice, order-service, product-service, payment-service]
+- url: https://github.com/lmxdawn/exchange
+  commit: 7d331e5013e08c122c5d498dc22375b5f74d9e6e
+  last: true
+  source: the routes in application.properties of the gateway, which class has a DubboReference to which DubboService, and the topics of Spring Cloud Stream
+  links:
+    gateway: [admin, other, user, wallet, market, trade, ws-route]
+    admin: [other, trade, wallet]
+    example: [user]
+    market: [user, trade, match]
+    robot: [trade, market]
+    trade: [user, wallet]
+    user: [other, wallet]
+    wallet: [user]
+    ws: [user]
+    ws-route: [user, market, ws]
