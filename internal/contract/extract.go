@@ -491,11 +491,14 @@ func fileRoutes(f *source.File) []Link {
 // a client that is made in another place.
 func addresses(f *source.File, have []Link) []Link {
 	var out []Link
-	add := func(v source.Value, line, symbol int) {
+	add := func(name string, v source.Value, line, symbol int) {
 		if !v.Known || !webAddress.MatchString(v.Text) {
 			return
 		}
 		l, _ := httpLink(Uses, "", v.Text)
+		if m := ownAddress.FindStringSubmatch(v.Text); m != nil && ownName.MatchString(name) {
+			l.Host = "localhost:" + m[1] // the settings of the other one can have this port
+		}
 		if l.Host == "" || l.Host == "localhost" || slices.ContainsFunc(slices.Concat(have, out), func(x Link) bool { return x.Host == l.Host }) {
 			return
 		}
@@ -526,15 +529,15 @@ func addresses(f *source.File, have []Link) []Link {
 		if v.Symbol >= 0 {
 			line = f.Symbols[v.Symbol].Start
 		}
-		add(v.Value, line, v.Symbol)
+		add(v.Name, v.Value, line, v.Symbol)
 		path(v.Name, v.Value, line, v.Symbol)
 	}
 	for _, c := range f.Calls {
 		for _, v := range c.Args.List {
-			add(v, c.Line, c.Symbol)
+			add("", v, c.Line, c.Symbol)
 		}
 		for k, v := range c.Args.Named {
-			add(v, c.Line, c.Symbol)
+			add(k, v, c.Line, c.Symbol)
 			path(k, v, c.Line, c.Symbol)
 		}
 	}
@@ -543,6 +546,13 @@ func addresses(f *source.File, have []Link) []Link {
 
 // webAddress also fits https+http://orders, where .NET takes what there is.
 var webAddress = regexp.MustCompile(`^(?:https?\+)?https?://`)
+
+// An address on the own computer counts only for a client. Others are often there
+// to send people back, or to allow requests from a page.
+var (
+	ownAddress = regexp.MustCompile(`^https?://(?:localhost|127\.0\.0\.1):(\d+)`)
+	ownName    = regexp.MustCompile(`(?i)(^|[._])(authority|address|(base|api|gateway|service)_?(address|url|uri))$`)
+)
 
 var urlName = regexp.MustCompile(`(?i)(url|uri|endpoint)$`)
 

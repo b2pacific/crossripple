@@ -11,14 +11,14 @@ import (
 )
 
 // Spec reads files that are not code: .proto, OpenAPI and the configuration of
-// the gateways nginx, Kong, Spring Cloud Gateway and Zuul. It returns nothing for
+// the gateways nginx, Kong, Spring Cloud Gateway, Zuul, YARP and Ocelot. It returns nothing for
 // all others.
 func Spec(path, text string) []Link {
 	var out []Link
 	for _, n := range Names(path, text) {
 		out = append(out, Link{Kind: "name", Role: Named, Key: n, Host: n, Line: 1, Rule: "spring-name"})
 	}
-	return slices.Concat(out, spec(path, text), streamBindings(path, text), registrySettings(path, text))
+	return slices.Concat(out, spec(path, text), streamBindings(path, text), registrySettings(path, text), netSettings(path, text))
 }
 
 var (
@@ -330,8 +330,8 @@ func Through(use, route Link) (Link, bool) {
 	}
 	front := strings.TrimSuffix(route.Path, "/")
 	rest, ok := strings.CutPrefix(use.Path, front)
-	if route.Rule == Found && len(use.Path) >= len(front) && strings.EqualFold(use.Path[:len(front)], front) {
-		rest, ok = use.Path[len(front):], true // Eureka has the names in capital letters
+	if slices.Contains([]string{Found, yarpRule, ocelotRule}, route.Rule) && len(use.Path) >= len(front) && strings.EqualFold(use.Path[:len(front)], front) {
+		rest, ok = use.Path[len(front):], true // Eureka has the names in capital letters, and .NET takes any
 	}
 	if !ok || rest != "" && rest[0] != '/' {
 		return use, false

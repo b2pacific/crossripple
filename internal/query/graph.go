@@ -262,6 +262,10 @@ func (g *Graph) join() {
 		}
 		return false
 	}
+	// A port says something only in its own repository.
+	port := func(repo, host string) bool {
+		return slices.ContainsFunc(g.names, func(n *Link) bool { return n.Repo == repo && n.Key == host })
+	}
 	for _, u := range g.Links {
 		if u.Role != string(contract.Uses) || u.Rule == contract.Referred {
 			continue
@@ -278,7 +282,7 @@ func (g *Graph) join() {
 		var loose []contract.Link
 		try := func(c contract.Link, most float64, how string, via *Link) {
 			host := plain(c.Host)
-			if host == "localhost" || c.Host == "127" {
+			if host == "localhost" || c.Host == "127" || strings.HasPrefix(host, "localhost:") && !port(cmp.Or(via, u).Repo, host) {
 				host = ""
 			}
 			for _, k := range ends(c) {
