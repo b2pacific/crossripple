@@ -218,3 +218,57 @@
     killbug-user: [killbug-bounty, killbug_question]
     killbug_question: [killbug-user]
     killbug-frontend: [killbug-gateway, killbug-websocket, server]
+- url: https://github.com/uuhnaut69/saga-pattern-microservices
+  commit: 41da4970926499a34d8f11fb3863e9e52f9ee0cb
+  first: 3
+  source: the routes and topics in the application.yml files, and the type that each program writes to its outbox, from which Debezium makes the topic
+  links:
+    api-gateway: [customer-service, order-service, inventory-service]
+    customer-service: [order-service]
+    inventory-service: [order-service]
+    order-service: [customer-service, inventory-service]
+- url: https://github.com/benwilcock/spring-cloud-stream-demo
+  commit: fbdadd1b8d30c5f3d42c18e03835474aaa052f29
+  first: 0
+  source: application.properties of loansource, and LoanProcessor.java
+  links:
+    loancheck: [loansource]
+- url: https://github.com/piomin/sample-message-driven-microservices
+  commit: ef5acb8076f0ada6e60dd5d9f2886f64bd207e85
+  first: 4
+  source: the topics in the application.yml files
+  links:
+    account-service: [order-service]
+    product-service: [order-service]
+    order-service: [account-service, product-service]
+- url: https://github.com/piomin/sample-spring-cloud-stream
+  commit: 6d58869ef8be0f86bdda4764c87dcdc2777564f1
+  last: true
+  source: the topics in the application.yml files
+  links:
+    product-service: [order-service]
+    shipment-service: [order-service]
+    payment-service: [product-service, shipment-service]
+- url: https://github.com/ravening/spring-cloud-stream-microservice-communication
+  commit: 8aab40875206765fc099106bc71bb3dea1a0f883
+  last: true
+  source: the topics in the application.properties files, and the interfaces with Input and Output
+  links:
+    account-service: [order-service]
+    product-service: [order-service]
+    order-service: [account-service, product-service]
+- url: https://github.com/kbastani/event-stream-processing-microservices
+  commit: d8947364dc6d5854be0e8aebf0f3ab6cddf4626c
+  first: 14
+  source: the topics, routes and addresses in the application.yml files, the addresses in the code, and the links in messages that the workers follow
+  links:
+    account-web: [order-web, account-worker]
+    account-worker: [account-web]
+    order-web: [payment-web, warehouse-web, order-worker]
+    order-worker: [order-web, payment-web, warehouse-web]
+    payment-web: [payment-worker]
+    payment-worker: [payment-web]
+    warehouse-web: [order-web, warehouse-worker]
+    warehouse-worker: [warehouse-web, order-web]
+    load-simulator: [account-web, order-web, warehouse-web]
+    dashboard: [account-web, order-web, warehouse-web]

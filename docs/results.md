@@ -1,6 +1,6 @@
 # Results
 
-Measured on 1 January 2027 with `make eval`, on 22 public projects at fixed commits.
+Measured on 1 January 2027 with `make eval`, on 28 public projects at fixed commits.
 
 ## Links between services
 
@@ -21,21 +21,27 @@ For each project, the true links were written down from its deployment files, su
 | sample-spring-microservices-new | 6 | 6 | 3 | 6 of 6 | 0 |
 | microservice-app-example | 4 | 2 | this is it | 2 of 4 | 0 |
 | spring-cloud-netflix-example | 2 | 2 | this is it | 2 of 2 | 0 |
-| Springy-Store-Microservices | 14 | 8 | 0 | 8 of 14 | 0 |
+| Springy-Store-Microservices | 14 | 11 | 0 | 11 of 14 | 0 |
 | spring-cloud-microservice-example | 4 | 1 | this is it | 1 of 4 | 0 |
 | spring-cloud-microservice-example-java | 2 | 2 | this is it | 2 of 2 | 0 |
 | weshop | 9 | 8 | 1 | 8 of 9 | 3 |
 | newbee-mall-cloud | 17 | 17 | 8 | 17 of 17 | 0 |
 | simplemall | 8 | 4 | this is it | 4 of 8 | 0 |
-| exchange | 25 | 23 | 7 | 23 of 25 | 0 |
+| exchange | 25 | 25 | 7 | 25 of 25 | 0 |
 | Mall | 4 | 4 | this is it | 4 of 4 | 0 |
 | killbug | 18 | 16 | this is it | 16 of 18 | 6 |
-| **All that led to changes** | 147 | 127 |  | 127 of 161 | 14 |
-| **All that came last** | 51 | 32 |  | 32 of 51 | 8 |
+| saga-pattern-microservices | 7 | 3 | 3 | 3 of 7 | 0 |
+| spring-cloud-stream-demo | 1 | 1 | 0 | 1 of 1 | 0 |
+| sample-message-driven-microservices | 4 | 4 | 4 | 4 of 4 | 0 |
+| sample-spring-cloud-stream | 4 | 4 | this is it | 4 of 4 | 0 |
+| spring-cloud-stream-microservice-communication | 4 | 4 | this is it | 4 of 4 | 0 |
+| event-stream-processing-microservices | 21 | 14 | 14 | 14 of 21 | 0 |
+| **All that led to changes** | 180 | 154 |  | 154 of 194 | 14 |
+| **All that came last** | 59 | 40 |  | 40 of 59 | 8 |
 
-**The number to trust is the last row: 32 of 51.** Nothing was changed because of what these eight projects showed. Six of them were added later, each time when something was improved for others, and their links were written down before they were measured.
+**The number to trust is the last row: 40 of 59.** Nothing was changed because of what these ten projects showed. Eight of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest two, `sample-spring-cloud-stream` and `spring-cloud-stream-microservice-communication`, are small examples of Spring Cloud Stream, which had just been added. Without them it is 32 of 51, as before.
 
-The other projects were used to improve crossripple. Twelve of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 35 of 125 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo. That is why 127 of 147 is found now, and why this number says little about your code.
+The other projects were used to improve crossripple. Sixteen of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 56 of 158 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream. That is why 154 of 180 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -53,19 +59,21 @@ What was missed, and what was found although it is not in the list:
 - eShop, missed: Basket.API → Identity.API, Ordering.API → Identity.API, WebApp → Basket.API, WebApp → Catalog.API, WebApp → Identity.API, WebApp → Ordering.API, WebhookClient → Identity.API, Webhooks.API → Identity.API
 - eShop, not in the list: HybridApp → Catalog.API, WebAppComponents → Catalog.API
 - microservice-app-example, missed: frontend → todos-api, log-message-processor → todos-api
-- Springy-Store-Microservices, missed: edge-server → config-server, edge-server → eureka-server, product-service → store-service, recommendation-service → store-service, review-service → store-service, store-service → authorization-server
+- Springy-Store-Microservices, missed: edge-server → config-server, edge-server → eureka-server, store-service → authorization-server
 - spring-cloud-microservice-example, missed: api-gateway-microservice → movie-microservice, api-gateway-microservice → recommendation-microservice, api-gateway-microservice → users-microservice
 - weshop, missed: weshop-user → weshop-wechat
 - weshop, not in the list: weshop-admin-ui → weshop-admin, weshop-admin-ui → weshop-goods, weshop-admin-ui → weshop-user
 - simplemall, missed: zuul-server → account-sevice, zuul-server → order-service, zuul-server → payment-service, zuul-server → product-service
-- exchange, missed: ws-route → market, ws-route → ws
 - killbug, missed: killbug-frontend → killbug-websocket, killbug-frontend → server
 - killbug, not in the list: killbug-frontend → killbug-auth, killbug-frontend → killbug-bounty, killbug-frontend → killbug-chat, killbug-frontend → killbug-index, killbug-frontend → killbug-user, killbug-frontend → killbug_question
+- saga-pattern-microservices, missed: customer-service → order-service, inventory-service → order-service, order-service → customer-service, order-service → inventory-service
+- event-stream-processing-microservices, missed: account-web → account-worker, order-web → order-worker, order-worker → payment-web, order-worker → warehouse-web, payment-web → payment-worker, warehouse-web → warehouse-worker, warehouse-worker → order-web
 
 Why links are missed:
 
 - **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings. In `microservice` and `simplemall`, the gateway learns its routes from a registry while it runs.
-- **Addresses and topics are put together from settings**, such as `${app.eureka.host}` and the `destination` of Spring Cloud Stream in `Springy-Store-Microservices` and `exchange`.
+- **Addresses and topics are put together from settings**, such as `${app.eureka.host}` in `Springy-Store-Microservices`.
+- **The code does not say who writes.** In `saga-pattern-microservices`, programs write to a table, and Debezium makes messages from it. In `event-stream-processing-microservices`, the workers follow links that are in the messages.
 - **The routes are in another repository.** The gateway of `spring-cloud-microservice-example` gets them from there.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
 
@@ -77,7 +85,7 @@ Links that are "not in the list" are not all wrong. `load-gen → cart` in robot
 
 | Search | First result is right | In the first 5 | In the first 10 | Mean time |
 |---|---|---|---|---|
-| words only | 10 of 40 | 16 of 40 | 23 of 40 | 17 ms |
+| words only | 10 of 40 | 16 of 40 | 22 of 40 | 16 ms |
 | words and meaning (`nomic-embed-text`) | 17 of 40 | 27 of 40 | 30 of 40 | 441 ms |
 
 These questions avoid the words of the code on purpose, which is hard for a search by words.

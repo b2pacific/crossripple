@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 22 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 28 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **eight projects that nothing was changed for**, it finds **32 of 51** links between services.
-- On the fourteen projects that led to improvements, it finds 127 of 147. That number is flattering, as the code was corrected with them.
+- On **ten projects that nothing was changed for**, it finds **40 of 59** links between services.
+- On the eighteen projects that led to improvements, it finds 154 of 180. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -277,7 +277,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Languages | Java, C#, Python, Go, JavaScript, TypeScript, and the scripts in Vue and Svelte files |
 | Servers | Spring (also with the endpoints at an interface in the same repository), ASP.NET, NestJS, Express, Fastify, Next.js, Flask, FastAPI, Go `net/http`, chi, gin, echo and similar |
 | Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign (also with the client in a library of the same repository), OkHttp, HttpClient, and some generated clients (Kiota, OpenAPI for TypeScript) |
-| Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; by the name of the topic or queue |
+| Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; Spring Cloud Stream, with the topics in YAML or `.properties`; by the name of the topic or queue |
 | gRPC | clients and servers in all six languages |
 | Dubbo | services and references with annotations in Java; by the name of the interface |
 | Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, with routes in YAML or `.properties`, also in the files of Spring Cloud Config |
@@ -323,7 +323,7 @@ What a token does not open is left out of every answer, also of the map and of t
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.
 - Two Dubbo services with the same interface, but another group or version, are not told apart. Services in XML files are not read.
-- A topic whose name comes only from a setting without a default is not matched.
+- A topic whose name comes only from a setting is matched if the setting has a default, or if it is a `destination` of Spring Cloud Stream. Messages that Debezium makes from a table are not seen.
 - Search compares all vectors, without an approximate index. That is exact, and was tried with about ten thousand pieces of code, not with millions.
 
 ## Work on it

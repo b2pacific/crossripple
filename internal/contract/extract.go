@@ -161,7 +161,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			out = append(out, l)
 		}
 	}
-	return slices.Concat(out, rs.springTypes(f), javaVariables(f))
+	return slices.Concat(out, rs.springTypes(f), javaVariables(f), streamCode(f))
 }
 
 // annotated are the arguments of the annotations of a symbol with these names.

@@ -82,6 +82,11 @@ func TestRun(t *testing.T) {
 	const dubbo = "package a;\nimport org.apache.dubbo.config.annotation.*;\n"
 	at["rates"] = commit(t, map[string]string{"pom.xml": "<a/>", "Rates.java": dubbo + "@DubboService\npublic class RatesImpl implements api.Rates {\n  public int rate() { return 1; }\n  public int old() { return 1; }\n}\n"})
 	at["bank"] = commit(t, map[string]string{"pom.xml": "<a/>", "Bank.java": dubbo + "class Bank {\n  @DubboReference api.Rates rates;\n  int pay() { return rates.rate(); }\n}\n"})
+	const bindings = "spring.cloud.stream.bindings."
+	at["till"] = commit(t, map[string]string{"pom.xml": "<a/>", "application.properties": bindings + "paid-out-0.destination=paid\n",
+		"Till.java": "import org.springframework.cloud.stream.function.StreamBridge;\nclass Till {\n  void pay() { streamBridge.send(\"paid-out-0\", x); }\n}\n"})
+	at["books"] = commit(t, map[string]string{"pom.xml": "<a/>", "application.properties": bindings + "write-in-0.destination=paid\n",
+		"Books.java": "class Books {\n  Consumer<X> write() { return x; }\n}\n"})
 	for name, root := range at {
 		storetest.Index(t, s, name, root)
 	}
@@ -128,6 +133,8 @@ func TestRun(t *testing.T) {
 			"changed RatesImpl.rate for Bank.pay", false},
 		"a call of Dubbo to nothing": {"bank", "Bank.java", []string{"rates.rate()", "rates.none()"},
 			"lost Rates/none in Bank.pay", true},
+		"a topic has another name in the settings": {"till", "application.properties", []string{"=paid", "=settled"},
+			"removed paid for Books.write", true},
 		"a call to nothing": {"orders", "app.py", []string{"/items/{item}", "/item/{item}"},
 			"lost GET /item/{} in check_stock", true},
 		"a new file": {"orders", "new.py", []string{"", "import httpx\ndef more():\n    httpx.get('http://stock/more/{}')\n"},
