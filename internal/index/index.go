@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "19"
+const version = "20"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.

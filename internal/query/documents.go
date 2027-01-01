@@ -66,7 +66,7 @@ func (q Reader) documents(ctx context.Context, im *Impact, roots []*Link) ([]Doc
 		out = append(out, d)
 	}
 
-	// Topics and gRPC methods are compared by name, as they are.
+	// Topics and the methods of gRPC and Dubbo are compared by name, as they are.
 	var keys, keyAbouts []string
 	http := false
 	for _, l := range links {
@@ -76,7 +76,7 @@ func (q Reader) documents(ctx context.Context, im *Impact, roots []*Link) ([]Doc
 		}
 		low := strings.ToLower(l.Key)
 		keys, keyAbouts = append(keys, low), append(keyAbouts, l.Key)
-		if l.Kind == contract.GRPC {
+		if contract.RPC(l.Kind) {
 			keys, keyAbouts = append(keys, strings.ReplaceAll(low, "/", ".")), append(keyAbouts, l.Key)
 			if _, m, ok := strings.Cut(l.Key, "/"); ok && len(chunk.Words(m)) > 1 {
 				keys, keyAbouts = append(keys, strings.ToLower(m)), append(keyAbouts, l.Key)

@@ -185,7 +185,7 @@
     zuul-server: [account-sevice, order-service, product-service, payment-service]
 - url: https://github.com/lmxdawn/exchange
   commit: 7d331e5013e08c122c5d498dc22375b5f74d9e6e
-  last: true
+  first: 7
   source: the routes in application.properties of the gateway, which class has a DubboReference to which DubboService, and the topics of Spring Cloud Stream
   links:
     gateway: [admin, other, user, wallet, market, trade, ws-route]
@@ -198,3 +198,23 @@
     wallet: [user]
     ws: [user]
     ws-route: [user, market, ws]
+- url: https://github.com/NaNrailgun/Mall
+  commit: bef345fc0bc621c249f6b2251cce0b3e9996efaf
+  last: true
+  source: which class has a Reference to which Service of Dubbo
+  links:
+    mall_gateway: [order_service_provider, goods_service_provider, user_service_provider]
+    order_service_provider: [goods_service_provider]
+- url: https://github.com/tychozzz/killbug
+  commit: a79fe956cab9113d9e016cad5ac6941739207811
+  last: true
+  source: the routes in application.yml of the gateway, which class has a DubboReference to which DubboService, and the addresses in killbug-frontend
+  links:
+    killbug-gateway: [killbug-index, killbug-auth, killbug-user, killbug_question, killbug-bounty, killbug-chat]
+    killbug-auth: [killbug-user]
+    killbug-bounty: [killbug-user]
+    killbug-chat: [killbug-user]
+    killbug-index: [killbug-bounty, killbug-user, killbug_question]
+    killbug-user: [killbug-bounty, killbug_question]
+    killbug_question: [killbug-user]
+    killbug-frontend: [killbug-gateway, killbug-websocket, server]

@@ -79,6 +79,9 @@ func TestRun(t *testing.T) {
 			"app.post('/cart', auth, wrap(async (req, res) => { load(); }));\nfunction load() { return 'a'; }\n"}),
 		"orders": commit(t, map[string]string{"requirements.txt": "fastapi", "app.py": orders}),
 	}
+	const dubbo = "package a;\nimport org.apache.dubbo.config.annotation.*;\n"
+	at["rates"] = commit(t, map[string]string{"pom.xml": "<a/>", "Rates.java": dubbo + "@DubboService\npublic class RatesImpl implements api.Rates {\n  public int rate() { return 1; }\n  public int old() { return 1; }\n}\n"})
+	at["bank"] = commit(t, map[string]string{"pom.xml": "<a/>", "Bank.java": dubbo + "class Bank {\n  @DubboReference api.Rates rates;\n  int pay() { return rates.rate(); }\n}\n"})
 	for name, root := range at {
 		storetest.Index(t, s, name, root)
 	}
@@ -117,6 +120,14 @@ func TestRun(t *testing.T) {
 			"changed load for add", false},
 		"a topic has another name": {"orders", "app.py", []string{"order-created", "order-made"},
 			"removed order-created for listen", true},
+		"a method of Dubbo has another name": {"rates", "Rates.java", []string{"rate()", "get()"},
+			"removed Rates/rate for Bank.pay", true},
+		"a method of Dubbo that nobody uses": {"rates", "Rates.java", []string{"  public int old() { return 1; }\n", ""},
+			"removed Rates/old for ", false},
+		"the code of a method of Dubbo": {"rates", "Rates.java", []string{"return 1", "return 2"},
+			"changed RatesImpl.rate for Bank.pay", false},
+		"a call of Dubbo to nothing": {"bank", "Bank.java", []string{"rates.rate()", "rates.none()"},
+			"lost Rates/none in Bank.pay", true},
 		"a call to nothing": {"orders", "app.py", []string{"/items/{item}", "/item/{item}"},
 			"lost GET /item/{} in check_stock", true},
 		"a new file": {"orders", "new.py", []string{"", "import httpx\ndef more():\n    httpx.get('http://stock/more/{}')\n"},

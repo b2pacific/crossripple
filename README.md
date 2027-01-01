@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 20 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 22 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **seven projects that nothing was changed for**, it finds **19 of 54** links between services.
-- On the thirteen projects that led to improvements, it finds 104 of 122. That number is flattering, as the code was corrected with them.
+- On **eight projects that nothing was changed for**, it finds **32 of 51** links between services.
+- On the fourteen projects that led to improvements, it finds 127 of 147. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -279,6 +279,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign (also with the client in a library of the same repository), OkHttp, HttpClient, and some generated clients (Kiota, OpenAPI for TypeScript) |
 | Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; by the name of the topic or queue |
 | gRPC | clients and servers in all six languages |
+| Dubbo | services and references with annotations in Java; by the name of the interface |
 | Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, with routes in YAML or `.properties`, also in the files of Spring Cloud Config |
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
@@ -321,6 +322,7 @@ What a token does not open is left out of every answer, also of the map and of t
 - It reads code, and does not run it. Addresses that exist only in a configuration service or in a cluster are not seen.
 - It does not read Ruby, PHP, Rust, Kotlin or C++ yet.
 - Two services with the same gRPC service name are told apart only by their repository.
+- Two Dubbo services with the same interface, but another group or version, are not told apart. Services in XML files are not read.
 - A topic whose name comes only from a setting without a default is not matched.
 - Search compares all vectors, without an approximate index. That is exact, and was tried with about ten thousand pieces of code, not with millions.
 

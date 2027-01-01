@@ -153,6 +153,42 @@ fastify.route({ method: 'GET', url: '/x', handler });`, "1 uses POST /orders ope
   void get() { new RequestInformation(HttpMethod.GET, urlTemplate); } }`, "1 uses GET /carts/{}/items open in ItemsRequestBuilder"},
 		"grpc with java": {"A.java", `import io.grpc.Channel;
 class A { private final CartServiceBlockingStub carts; void f() { carts.withDeadlineAfter(1, S).getCart(r); } }`, "2 uses CartService/GetCart in A.f"},
+		"dubbo server": {"A.java", `package shop;
+import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.stereotype.Service;
+@DubboService(version = "1.0")
+public class CartsImpl implements api.Carts, Other {
+  public CartsImpl() {}
+  @Override public Cart get(int id) { return load(id); }
+  public static void main(String[] a) {}
+  private Cart load(int id) { return null; }
+}
+@Service class B implements Plain { public void no() {} }
+@DubboService(interfaceClass = Users.class) class C extends Base<X> implements Plain, Users { public void all() {} }
+@DubboService(interfaceName = "x.Stock") class D { public void take() {} }
+@DubboService class E { public void no() {} }
+`, `7 provides Carts/get in CartsImpl.get
+12 provides Users/all in C.all
+12 provides Users/* in C
+13 provides Stock/take in D.take`},
+		"old dubbo": {"A.java", `import com.alibaba.dubbo.config.annotation.Reference;
+import com.alibaba.dubbo.config.annotation.Service;
+import api.*;
+@Service class A implements Carts {
+  @Reference(version = "${v}", check = false)
+  private Users users;
+  // @Reference private Gone gone;
+  @Autowired @Reference protected Stock<Item> stock;
+  @com.alibaba.dubbo.config.annotation.Reference Pay pay;
+  Plain plain;
+  public void f() { users.one(1); this.pay.pay(); plain.no(); list.forEach(x -> users.two(x)); }
+}
+`, `11 provides Carts/f in A.f
+11 uses Users/one in A.f
+11 uses Users/two in A.f
+8 uses Stock/*
+11 uses Pay/pay in A.f`},
+		"a reference of others": {"A.java", "import org.osgi.Reference;\nimport org.apache.dubbo.config.annotation.DubboReference;\nclass A { @Reference X x; void f() { x.y(); } }", ""},
 		"grpc ts": {"a.ts", `import { ChannelCredentials } from '@grpc/grpc-js';
 const client = new CartServiceClient(ADDR, ChannelCredentials.createInsecure());
 const f = () => client.getCart({}, cb);`, "3 uses CartService/GetCart in f"},
