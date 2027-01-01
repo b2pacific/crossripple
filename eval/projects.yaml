@@ -144,7 +144,7 @@
     review-service: [store-service]
 - url: https://github.com/kbastani/spring-cloud-microservice-example
   commit: 212d0faef62615d18f584e304b7e21d385d50c74
-  last: true
+  first: 1
   source: links of the gateway in docker-compose.yml, and the name of the Feign client
   links:
     api-gateway-microservice: [users-microservice, movie-microservice, recommendation-microservice]
@@ -178,7 +178,7 @@
     newbee-mall-cloud-shop-cart-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web]
 - url: https://github.com/maventalker/simplemall
   commit: 12c5070c4dc0abbae4d78d723c5e51cb43442dd6
-  last: true
+  first: 4
   source: the Feign clients and addresses in front-app, and the services that zuul-server finds in the registry, as its application.properties says
   links:
     front-app: [account-sevice, order-service, product-service, payment-service]
@@ -272,3 +272,37 @@
     warehouse-worker: [warehouse-web, order-web]
     load-simulator: [account-web, order-web, warehouse-web]
     dashboard: [account-web, order-web, warehouse-web]
+- url: https://github.com/xebialabs/e-commerce-microservice
+  commit: f19716df7031cb93c65d9b2455c5b36e866e509d
+  last: true
+  source: the annotation EnableZuulProxy of store, without routes in its settings, and the names of the others
+  links:
+    store: [invoice, notification]
+- url: https://github.com/eacdy/spring-cloud-yes
+  commit: ab99a89d97b9870918b559ad54cb77bf3825f5d3
+  last: true
+  source: the annotation EnableZuulProxy of zuul-server, without routes in its settings, the names of the others, and the Feign clients
+  links:
+    zuul-server: [ms-consumer-sample, ms-content-sample-mybatis]
+    ms-consumer-sample: [ms-content-sample-mybatis]
+- url: https://github.com/bijukunjummen/sample-spring-hystrix
+  commit: 6893275e35d93f4937342941a005df8c754afc49
+  last: true
+  source: the annotation EnableZuulProxy of the gateway, without routes in its settings, docker-compose.yml, and the Feign client
+  links:
+    sample-hystrix-gateway: [sample-hystrix-aggregate, sample-hystrix-service]
+    sample-hystrix-aggregate: [sample-hystrix-service]
+- url: https://github.com/xubinux/xbin-store-cloud
+  commit: f16f85bfae384a21540643c0f3f2c6e6993089d5
+  last: true
+  source: the annotation EnableZuulProxy of the gateway, without routes in its settings, the names of the others, and which class has a field for which Feign client
+  links:
+    xbin-store-cloud-zuul: [xbin-store-cloud-web-admin, xbin-store-cloud-web-cart, xbin-store-cloud-web-item, xbin-store-cloud-web-order, xbin-store-cloud-web-portal, xbin-store-cloud-web-search, xbin-store-cloud-web-sso, xbin-store-cloud-service-admin, xbin-store-cloud-service-cart, xbin-store-cloud-service-item, xbin-store-cloud-service-notify, xbin-store-cloud-service-order, xbin-store-cloud-service-portal, xbin-store-cloud-service-search, xbin-store-cloud-service-sso]
+    xbin-store-cloud-web-admin: [xbin-store-cloud-service-admin]
+    xbin-store-cloud-web-cart: [xbin-store-cloud-service-cart]
+    xbin-store-cloud-web-item: [xbin-store-cloud-service-item]
+    xbin-store-cloud-web-order: [xbin-store-cloud-service-cart, xbin-store-cloud-service-order, xbin-store-cloud-service-sso]
+    xbin-store-cloud-web-portal: [xbin-store-cloud-service-portal]
+    xbin-store-cloud-web-search: [xbin-store-cloud-service-search]
+    xbin-store-cloud-web-sso: [xbin-store-cloud-service-sso, xbin-store-cloud-service-notify]
+    xbin-store-cloud-service-order: [xbin-store-cloud-service-sso]

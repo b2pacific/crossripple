@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "21"
+const version = "22"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -281,6 +281,9 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 			return err
 		}
 		if err := stream(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := registry(ctx, tx, id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE repo SET version = $2, consts = $3, indexed_at = now() WHERE id = $1`, id, now, constsNow)

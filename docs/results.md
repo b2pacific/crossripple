@@ -1,6 +1,6 @@
 # Results
 
-Measured on 1 January 2027 with `make eval`, on 28 public projects at fixed commits.
+Measured on 2 January 2027 with `make eval`, on 32 public projects at fixed commits.
 
 ## Links between services
 
@@ -16,17 +16,17 @@ For each project, the true links were written down from its deployment files, su
 | aks-store-demo | 4 | 3 | 2 | 3 of 9 | 1 |
 | robot-shop | 11 | 10 | 8 | 10 of 13 | 5 |
 | bank-of-anthos | 7 | 5 | 1 | 5 of 7 | 3 |
-| microservice | 5 | 2 | 0 | 2 of 5 | 0 |
+| microservice | 5 | 5 | 0 | 5 of 5 | 0 |
 | eShop | 9 | 1 | this is it | 1 of 9 | 2 |
 | sample-spring-microservices-new | 6 | 6 | 3 | 6 of 6 | 0 |
 | microservice-app-example | 4 | 2 | this is it | 2 of 4 | 0 |
 | spring-cloud-netflix-example | 2 | 2 | this is it | 2 of 2 | 0 |
 | Springy-Store-Microservices | 14 | 11 | 0 | 11 of 14 | 0 |
-| spring-cloud-microservice-example | 4 | 1 | this is it | 1 of 4 | 0 |
+| spring-cloud-microservice-example | 4 | 1 | 1 | 1 of 4 | 0 |
 | spring-cloud-microservice-example-java | 2 | 2 | this is it | 2 of 2 | 0 |
-| weshop | 9 | 8 | 1 | 8 of 9 | 3 |
+| weshop | 9 | 8 | 1 | 8 of 9 | 11 |
 | newbee-mall-cloud | 17 | 17 | 8 | 17 of 17 | 0 |
-| simplemall | 8 | 4 | this is it | 4 of 8 | 0 |
+| simplemall | 8 | 8 | 4 | 8 of 8 | 2 |
 | exchange | 25 | 25 | 7 | 25 of 25 | 0 |
 | Mall | 4 | 4 | this is it | 4 of 4 | 0 |
 | killbug | 18 | 16 | this is it | 16 of 18 | 6 |
@@ -36,12 +36,16 @@ For each project, the true links were written down from its deployment files, su
 | sample-spring-cloud-stream | 4 | 4 | this is it | 4 of 4 | 0 |
 | spring-cloud-stream-microservice-communication | 4 | 4 | this is it | 4 of 4 | 0 |
 | event-stream-processing-microservices | 21 | 14 | 14 | 14 of 21 | 0 |
-| **All that led to changes** | 180 | 154 |  | 154 of 194 | 14 |
-| **All that came last** | 59 | 40 |  | 40 of 59 | 8 |
+| e-commerce-microservice | 2 | 2 | this is it | 2 of 2 | 0 |
+| spring-cloud-yes | 3 | 2 | this is it | 2 of 3 | 1 |
+| sample-spring-hystrix | 3 | 3 | this is it | 3 of 3 | 0 |
+| xbin-store-cloud | 26 | 24 | this is it | 24 of 26 | 3 |
+| **All that led to changes** | 192 | 166 |  | 166 of 206 | 24 |
+| **All that came last** | 81 | 66 |  | 66 of 81 | 12 |
 
-**The number to trust is the last row: 40 of 59.** Nothing was changed because of what these ten projects showed. Eight of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest two, `sample-spring-cloud-stream` and `spring-cloud-stream-microservice-communication`, are small examples of Spring Cloud Stream, which had just been added. Without them it is 32 of 51, as before.
+**The number to trust is the last row: 66 of 81.** Nothing was changed because of what these twelve projects showed. Ten of them were added later, each time when something was improved for others, and their links were written down before they were measured. The newest six were chosen because they use what had just been added: two have Spring Cloud Stream (8 of 8) and four have a gateway without written routes (31 of 34). The other six are at 27 of 39, which is closer to what to expect from a project that was not chosen for this.
 
-The other projects were used to improve crossripple. Sixteen of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 56 of 158 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream. That is why 154 of 180 is found now, and why this number says little about your code.
+The other projects were used to improve crossripple. Eighteen of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 61 of 170 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has, names in a registry, endpoints at interfaces and Feign clients in a shared library, routes in `.properties` files, calls with Dubbo, topics in the settings of Spring Cloud Stream, gateways that find services in a registry. That is why 166 of 192 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
@@ -55,29 +59,32 @@ What was missed, and what was found although it is not in the list:
 - robot-shop, not in the list: load-gen → cart, load-gen → catalogue, load-gen → payment, load-gen → shipping, load-gen → user
 - bank-of-anthos, missed: frontend → ledgerwriter, frontend → userservice
 - bank-of-anthos, not in the list: frontend → ledgermonolith, ledgerwriter → ledgermonolith, loadgenerator → userservice
-- microservice, missed: microservice-demo-zuul-server → microservice-demo-catalog, microservice-demo-zuul-server → microservice-demo-customer, microservice-demo-zuul-server → microservice-demo-order
 - eShop, missed: Basket.API → Identity.API, Ordering.API → Identity.API, WebApp → Basket.API, WebApp → Catalog.API, WebApp → Identity.API, WebApp → Ordering.API, WebhookClient → Identity.API, Webhooks.API → Identity.API
 - eShop, not in the list: HybridApp → Catalog.API, WebAppComponents → Catalog.API
 - microservice-app-example, missed: frontend → todos-api, log-message-processor → todos-api
 - Springy-Store-Microservices, missed: edge-server → config-server, edge-server → eureka-server, store-service → authorization-server
 - spring-cloud-microservice-example, missed: api-gateway-microservice → movie-microservice, api-gateway-microservice → recommendation-microservice, api-gateway-microservice → users-microservice
 - weshop, missed: weshop-user → weshop-wechat
-- weshop, not in the list: weshop-admin-ui → weshop-admin, weshop-admin-ui → weshop-goods, weshop-admin-ui → weshop-user
-- simplemall, missed: zuul-server → account-sevice, zuul-server → order-service, zuul-server → payment-service, zuul-server → product-service
+- weshop, not in the list: weshop-admin-ui → weshop-admin, weshop-admin-ui → weshop-goods, weshop-admin-ui → weshop-user, weshop-api-gateway → weshop-example-consumer, weshop-api-gateway → weshop-example-provider, weshop-api-gateway → weshop-goods, weshop-api-gateway → weshop-order, weshop-api-gateway → weshop-pay, weshop-api-gateway → weshop-storage, weshop-api-gateway → weshop-user, weshop-api-gateway → weshop-wechat
+- simplemall, not in the list: zuul-server → front-app, zuul-server → msg-service
 - killbug, missed: killbug-frontend → killbug-websocket, killbug-frontend → server
 - killbug, not in the list: killbug-frontend → killbug-auth, killbug-frontend → killbug-bounty, killbug-frontend → killbug-chat, killbug-frontend → killbug-index, killbug-frontend → killbug-user, killbug-frontend → killbug_question
 - saga-pattern-microservices, missed: customer-service → order-service, inventory-service → order-service, order-service → customer-service, order-service → inventory-service
 - event-stream-processing-microservices, missed: account-web → account-worker, order-web → order-worker, order-worker → payment-web, order-worker → warehouse-web, payment-web → payment-worker, warehouse-web → warehouse-worker, warehouse-worker → order-web
+- spring-cloud-yes, missed: zuul-server → ms-consumer-sample
+- spring-cloud-yes, not in the list: zuul-server → hystrix-dashboard
+- xbin-store-cloud, missed: xbin-store-cloud-web-portal → xbin-store-cloud-service-portal, xbin-store-cloud-zuul → xbin-store-cloud-web-portal
+- xbin-store-cloud, not in the list: xbin-store-cloud-web-item → xbin-store-cloud-service-search, xbin-store-cloud-web-item → xbin-store-cloud-web-search, xbin-store-cloud-web-portal → xbin-store-cloud-web-search
 
 Why links are missed:
 
-- **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings. In `microservice` and `simplemall`, the gateway learns its routes from a registry while it runs.
+- **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings.
 - **Addresses and topics are put together from settings**, such as `${app.eureka.host}` in `Springy-Store-Microservices`.
 - **The code does not say who writes.** In `saga-pattern-microservices`, programs write to a table, and Debezium makes messages from it. In `event-stream-processing-microservices`, the workers follow links that are in the messages.
 - **The routes are in another repository.** The gateway of `spring-cloud-microservice-example` gets them from there.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
 
-Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. The six of `killbug-frontend` are of the same kind. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three. `weshop-admin-ui → weshop-admin` is right too, but was left out when the list was written. The other two of `weshop-admin-ui` are wrong: it calls endpoints that `weshop-admin` does not have, and others have similar ones.
+Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. The six of `killbug-frontend` are of the same kind. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three. `weshop-admin-ui → weshop-admin` is right too, but was left out when the list was written. The links of `weshop-api-gateway` and two of `zuul-server` in `simplemall` go to programs that the gateway finds in the registry. It can send requests there, but nobody may do so, and these links are marked as half sure. The other two of `weshop-admin-ui` are wrong: it calls endpoints that `weshop-admin` does not have, and others have similar ones.
 
 ## Search
 
@@ -85,7 +92,7 @@ Links that are "not in the list" are not all wrong. `load-gen → cart` in robot
 
 | Search | First result is right | In the first 5 | In the first 10 | Mean time |
 |---|---|---|---|---|
-| words only | 10 of 40 | 16 of 40 | 22 of 40 | 16 ms |
+| words only | 9 of 40 | 16 of 40 | 18 of 40 | 46 ms |
 | words and meaning (`nomic-embed-text`) | 17 of 40 | 27 of 40 | 30 of 40 | 441 ms |
 
 These questions avoid the words of the code on purpose, which is hard for a search by words.

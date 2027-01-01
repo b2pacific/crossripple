@@ -19,7 +19,7 @@ func Spec(path, text string) []Link {
 	for _, n := range Names(path, text) {
 		out = append(out, Link{Kind: "name", Role: Named, Key: n, Host: n, Line: 1, Rule: "spring-name"})
 	}
-	return slices.Concat(out, spec(path, text), streamBindings(path, text))
+	return slices.Concat(out, spec(path, text), streamBindings(path, text), registrySettings(path, text))
 }
 
 var (
@@ -270,7 +270,7 @@ func springGateway(docs []*yaml.Node) []Link {
 var rewritePath = regexp.MustCompile(`^RewritePath=\^?(/[\w/.-]*?)(?:/\??)?\(\?<\w+>(?:/\??)?\.\*\)\$?\s*,\s*(/?[\w/.-]*?)\$\\?\{\w+\}$`)
 
 // zuul reads the routes of Zuul. What it learns from a registry while it runs is
-// in no file.
+// in no file; see Registry.
 func zuul(docs []*yaml.Node) []Link {
 	var out []Link
 	for _, d := range docs {
@@ -402,7 +402,11 @@ func Through(use, route Link) (Link, bool) {
 	if use.Kind != HTTP || route.Role != Routes {
 		return use, false
 	}
-	rest, ok := strings.CutPrefix(use.Path, strings.TrimSuffix(route.Path, "/"))
+	front := strings.TrimSuffix(route.Path, "/")
+	rest, ok := strings.CutPrefix(use.Path, front)
+	if route.Rule == Found && len(use.Path) >= len(front) && strings.EqualFold(use.Path[:len(front)], front) {
+		rest, ok = use.Path[len(front):], true // Eureka has the names in capital letters
+	}
 	if !ok || rest != "" && rest[0] != '/' {
 		return use, false
 	}
