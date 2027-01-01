@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 28 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 32 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **ten projects that nothing was changed for**, it finds **40 of 59** links between services.
-- On the eighteen projects that led to improvements, it finds 154 of 180. That number is flattering, as the code was corrected with them.
+- On **twelve projects that nothing was changed for**, it finds **66 of 81** links between services. Six of them were chosen to try something new; the other six are at 27 of 39.
+- On the twenty projects that led to improvements, it finds 166 of 192. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -280,7 +280,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; Spring Cloud Stream, with the topics in YAML or `.properties`; by the name of the topic or queue |
 | gRPC | clients and servers in all six languages |
 | Dubbo | services and references with annotations in Java; by the name of the interface |
-| Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, with routes in YAML or `.properties`, also in the files of Spring Cloud Config |
+| Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, with routes in YAML or `.properties`, also in the files of Spring Cloud Config; without written routes, the programs of the same repository that the gateway can find in a registry |
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
 | git | messages of commits |

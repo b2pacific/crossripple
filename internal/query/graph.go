@@ -78,7 +78,7 @@ func (q Reader) Graph(ctx context.Context) (*Graph, error) {
 	g.Links, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Link, error) {
 		l := &Link{}
 		err := r.Scan(&l.Repo, &l.Service, &l.Path, &l.Line, &l.Symbol, &l.Test, &l.symbol, &l.Kind, &l.Role, &l.Key, &l.c.Method, &l.c.Path, &l.Host, &l.c.Open, &l.c.To, &l.Rule)
-		l.c.Kind, l.c.Role, l.c.Key, l.c.Host = l.Kind, contract.Role(l.Role), l.Key, l.Host
+		l.c.Kind, l.c.Role, l.c.Key, l.c.Host, l.c.Rule = l.Kind, contract.Role(l.Role), l.Key, l.Host, l.Rule
 		return l, err
 	})
 	if err != nil {
@@ -284,6 +284,7 @@ func (g *Graph) join() {
 					switch {
 					case right && vague(c.Host):
 						m.Sure, m.Why = m.Sure*0.6, m.Why+", but the address can be a public one"
+					case right && via != nil && via.Rule == contract.Found: // the address is a guess too
 					case right:
 						m.Sure, m.Why = min(1, m.Sure+0.25), m.Why+", and the address names the service"
 					case host != "" && known(host):
@@ -315,7 +316,11 @@ func (g *Graph) join() {
 			}
 			for _, c := range append([]contract.Link{u.c}, loose...) {
 				if c, ok := contract.Through(c, r.c); ok {
-					try(c, 0.95, " behind the gateway", r)
+					if r.Rule == contract.Found {
+						try(c, 0.8, " behind the gateway, if it finds the service in a registry", r)
+					} else {
+						try(c, 0.95, " behind the gateway", r)
+					}
 				}
 			}
 		}
@@ -516,6 +521,8 @@ func (g *Graph) Services() []Edge {
 		}
 		switch {
 		case to == nil:
+		case l.Rule == contract.Found:
+			add(l, to, to.Service, "route "+l.c.Path, 0.5)
 		case route:
 			add(l, to, to.Service, "route "+l.c.Path, 1)
 		default:

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -89,6 +90,10 @@ func flat(n *yaml.Node, key string, depth int, add func(string, *yaml.Node)) {
 				k = key + "." + k
 			}
 			flat(n.Content[i+1], k, depth+1, add)
+		}
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			flat(c, key+"["+strconv.Itoa(i)+"]", depth+1, add)
 		}
 	case yaml.ScalarNode:
 		add(key, n)
