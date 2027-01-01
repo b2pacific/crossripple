@@ -101,8 +101,8 @@
     microservice-demo-zuul-server: [microservice-demo-customer, microservice-demo-catalog, microservice-demo-order]
 - url: https://github.com/dotnet/eShop
   commit: f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
-  last: true
-  source: src/eShop.AppHost/Program.cs, WithReference and the addresses of Identity.API
+  first: 1
+  source: src/eShop.AppHost/AppHost.cs, WithReference and the addresses of Identity.API
   links:
     WebApp: [Basket.API, Catalog.API, Ordering.API, Identity.API]
     WebhookClient: [Webhooks.API, Identity.API]
@@ -357,3 +357,59 @@
   links:
     api-gateway: [user-service, rent-service, vehicle-service]
     rent-service: [user-service, vehicle-service]
+- url: https://github.com/mehmetozkaya/eshop-distributed
+  commit: 2563250db2e21a5ab0550c0a90a23ee29f4f19db
+  last: true
+  source: WithReference in src/AppHost/Program.cs, and who publishes and consumes ProductPriceChangedIntegrationEvent
+  links:
+    WebApp: [Catalog, Basket]
+    Basket: [Catalog]
+- url: https://github.com/aspnetrun/run-aspnetcore-microservices
+  commit: e3549abf009c71e8c2550f292f3a8edf110550a1
+  last: true
+  source: the clusters in appsettings.json of the gateway, docker-compose.override.yml, and who publishes and consumes BasketCheckoutEvent
+  links:
+    YarpApiGateway: [Catalog.API, Basket.API, Ordering.API]
+    Shopping.Web: [YarpApiGateway]
+    Basket.API: [Discount.Grpc]
+    Ordering.API: [Basket.API]
+- url: https://github.com/binarythistle/S04E03---.NET-Microservices-Course-
+  commit: 4e6bf64142ec1cec13f648a5ea396f3328d08cbe
+  last: true
+  source: the addresses in appsettings.Production.json, and the exchange of RabbitMQ
+  links:
+    PlatformService: [CommandsService]
+    CommandsService: [PlatformService]
+- url: https://github.com/bradygaster/WoodgroveBank
+  commit: 618bbd4112d94af29df24e6372ec14f09044a170
+  last: true
+  source: WithReference in AppHost/Program.cs, and the client in KedaEmulator/Program.cs
+  links:
+    Simulations: [API]
+    KedaEmulator: [Scaler]
+- url: https://github.com/tommasodotNET/ski-resort-demo
+  commit: 68fa067ff0472a76645c24b8fd858f29bc9fdd38
+  last: true
+  source: WithReference in apphost.cs
+  links:
+    weather-agent-a2a: [data-generator]
+    safety-agent-a2a: [data-generator]
+    ski-coach-agent-a2a: [data-generator]
+    lift-traffic-agent-a2a: [data-generator]
+    weather-skills: [data-generator]
+    safety-skills: [data-generator]
+    ski-coach-skills: [data-generator]
+    lift-traffic-skills: [data-generator]
+    ski-advisor-skill: [weather-skills, safety-skills, ski-coach-skills, lift-traffic-skills]
+    ski-advisor-a2a: [weather-agent-a2a, safety-agent-a2a, ski-coach-agent-a2a, lift-traffic-agent-a2a]
+    voice-advisor-agent: [weather-agent-a2a, safety-agent-a2a, ski-coach-agent-a2a, lift-traffic-agent-a2a, ski-advisor-skill]
+    frontend: [voice-advisor-agent, data-generator, ski-advisor-a2a, ski-advisor-skill]
+    responses-gateway: [voice-advisor-agent, data-generator, ski-advisor-a2a, ski-advisor-skill]
+    AlpineAI.App: [frontend]
+- url: https://github.com/johnph/simple-transaction
+  commit: 4dc69862260e30d30925739e6907f0fb9f3a8515
+  last: true
+  source: configuration.json of the gateway with the ports in launchSettings.json, and the address in Program.cs of the console
+  links:
+    Console: [Gateway.WebApi]
+    Gateway.WebApi: [src/Services/Transaction, Identity]
