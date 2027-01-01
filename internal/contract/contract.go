@@ -29,6 +29,9 @@ const (
 	Routes Role = "routes"
 	// Named is for the name that a program has in a registry. It is no contract.
 	Named Role = "named"
+	// IsType is for a class or an interface whose endpoints can be in two files. It
+	// is no contract either.
+	IsType Role = "type"
 )
 
 // A Link is a place in a file that has a role in a contract.

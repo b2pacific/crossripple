@@ -155,3 +155,13 @@
   source: the addresses and the name of the Feign client in gateway-app
   links:
     gateway-app: [greeting-service, time-service]
+- url: https://github.com/cjbi/weshop
+  commit: f0235908c1cf07e53bdbab53bb16af77653c82ee
+  last: true
+  source: which program imports which Feign client, the queues of RabbitMQ, and the address in weshop-wechat-ui
+  links:
+    weshop-wechat: [weshop-goods, weshop-user, weshop-order]
+    weshop-admin: [weshop-goods, weshop-user, weshop-order]
+    weshop-example-consumer: [weshop-example-provider]
+    weshop-user: [weshop-wechat]
+    weshop-wechat-ui: [weshop-wechat]

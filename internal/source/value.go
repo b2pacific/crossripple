@@ -197,6 +197,23 @@ func (r *reader) made(n *sitter.Node) Value {
 		if x, ok := first(); ok {
 			v.Text, v.Known = x.Text, true
 		}
+	case "concat", "path":
+		// In JavaScript, a list has this function too.
+		o := n.ChildByFieldName("object")
+		if r.l.name != "java" || o == nil || c.Name == "path" && !strings.Contains(c.Receiver, "UriComponentsBuilder") {
+			break
+		}
+		a := r.known(r.value(o), n)
+		if b, _ := first(); a.Known || b.Known {
+			v.Text, v.Known = a.Text+b.Text, true
+		}
+	case "build", "buildAndExpand", "encode", "queryParam", "queryParams", "toUri", "toUriString", "toString":
+		// UriComponentsBuilder.fromUriString("…").build(id)
+		if o := n.ChildByFieldName("object"); r.l.name == "java" && o != nil && strings.Contains(c.Receiver, "UriComponentsBuilder") {
+			if x := r.value(o); x.Known {
+				v.Text, v.Known = x.Text, true
+			}
+		}
 	case "getenv", "get", "Getenv", "getOrDefault", "GetEnvironmentVariable", "env":
 		// A setting with a default: getenv("ORDERS_URL", "http://orders").
 		if strings.Contains(strings.ToLower(c.Receiver+c.Name), "env") && len(c.Args.List) == 2 {

@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "16"
+const version = "17"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -275,6 +275,9 @@ func run(ctx context.Context, s *store.Store, rules contract.Rules, name, root s
 			WHERE s.repo_id = l.repo_id AND t.service = f.service AND s.name = l.symbol AND s.kind <> 'class')
 			FROM file f WHERE f.id = l.file_id AND l.repo_id = $1 AND l.symbol <> ''
 			AND NOT EXISTS (SELECT 1 FROM symbol o WHERE o.id = l.symbol_id AND o.file_id = l.file_id)`, id); err != nil {
+			return err
+		}
+		if err := implement(ctx, tx, id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE repo SET version = $2, consts = $3, indexed_at = now() WHERE id = $1`, id, now, constsNow)
