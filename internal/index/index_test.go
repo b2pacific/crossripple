@@ -234,3 +234,22 @@ func TestTogether(t *testing.T) {
 		}
 	}
 }
+
+// Git on Windows changes the ends of lines. That must not change what is found.
+func TestLineEndings(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	files := map[string]string{
+		"app/orders.py": "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/orders')\ndef all():\n    return 1\n",
+		"main.py":       "from fastapi import FastAPI\nimport app.orders as orders\napi = FastAPI()\napi.include_router(orders.router, prefix='/v1')\n",
+	}
+	for p, text := range files {
+		files[p] = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	storetest.Write(t, root, files)
+	storetest.Index(t, s, "one", root)
+	var key string
+	if err := s.QueryRow(t.Context(), `SELECT string_agg(key, ' ') FROM link`).Scan(&key); err != nil || key != "GET /v1/orders" {
+		t.Error(key, err)
+	}
+}

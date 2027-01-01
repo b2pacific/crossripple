@@ -111,12 +111,22 @@ func (c comment) number() int {
 
 // state is what is known of a repository.
 type state struct {
-	Since    time.Time         `json:"since"`
+	Since    time.Time         `json:"since,omitzero"` // of all lists, in what older versions wrote
+	Lists    map[string]*place `json:"lists"`
 	Issues   map[int]issue     `json:"issues"`
 	Comments map[int64]comment `json:"comments"` // in the discussion
 	Reviews  map[int64]comment `json:"reviews"`  // on lines of code
 	// Changes are the ones of pull requests. If one is not here, nobody asked yet.
 	Changes map[int]change `json:"changes"`
+}
+
+// A place says how far a list was read.
+type place struct {
+	Since time.Time `json:"since,omitzero"` // what changed before is known
+	// Page is the last one that was read if an error stopped it, and Began the time
+	// of the first one.
+	Page  string    `json:"page,omitempty"`
+	Began time.Time `json:"began,omitzero"`
 }
 
 var name = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
@@ -137,21 +147,36 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	if st.Changes == nil {
 		st.Changes = map[int]change{}
 	}
+	if st.Lists == nil {
+		st.Lists = map[string]*place{"issues": {Since: st.Since}, "issues/comments": {Since: st.Since}, "pulls/comments": {Since: st.Since}}
+	}
 
+	err = c.update(ctx, &st, repo)
+	if err != nil && len(st.Issues)+len(st.Comments)+len(st.Reviews) == 0 {
+		return "", nil, err // there is nothing to keep
+	}
+	// After an error, the next run goes on from here.
+	if bad := remote.Save(dir, st); err == nil {
+		err = bad
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	threads, texts := st.texts(repo)
+	root = remote.Texts(dir)
+	return root, threads, remote.Write(root, texts)
+}
+
+// update puts into st what is new. With an error, it has what came until then.
+func (c *Client) update(ctx context.Context, st *state, repo string) error {
 	var issues []issue
 	var comments, reviews []comment
-	var now time.Time
 	errs := make([]error, 3)
 	var wg sync.WaitGroup
-	wg.Go(func() { issues, now, errs[0] = all[issue](ctx, c, repo, "issues", st.Since) })
-	wg.Go(func() { comments, _, errs[1] = all[comment](ctx, c, repo, "issues/comments", st.Since) })
-	wg.Go(func() { reviews, _, errs[2] = all[comment](ctx, c, repo, "pulls/comments", st.Since) })
+	wg.Go(func() { issues, errs[0] = all[issue](ctx, c, repo, "issues", st.Lists["issues"]) })
+	wg.Go(func() { comments, errs[1] = all[comment](ctx, c, repo, "issues/comments", st.Lists["issues/comments"]) })
+	wg.Go(func() { reviews, errs[2] = all[comment](ctx, c, repo, "pulls/comments", st.Lists["pulls/comments"]) })
 	wg.Wait()
-	for _, err := range errs { // mostly they are the same
-		if err != nil {
-			return "", nil, err
-		}
-	}
 	for _, i := range issues {
 		st.Issues[i.Number] = i
 		delete(st.Changes, i.Number) // there can be new commits
@@ -162,61 +187,70 @@ func (c *Client) Sync(ctx context.Context, repo string, full bool) (root string,
 	for _, x := range reviews {
 		st.Reviews[x.ID] = x
 	}
-	// The three lists did not begin at the same moment.
-	st.Since = now.Add(-time.Minute)
-
-	if c.Token != "" {
-		var ask []int
-		for n, i := range st.Issues {
-			if _, ok := st.Changes[n]; !ok && i.changes() {
-				ask = append(ask, n)
-			}
-		}
-		slices.Sort(ask)
-		changes, err := c.changed(ctx, repo, ask)
+	for _, err := range errs { // mostly they are the same
 		if err != nil {
-			return "", nil, err
+			return err
 		}
-		maps.Copy(st.Changes, changes)
 	}
-
-	root = remote.Texts(dir)
-	threads, texts := st.texts(repo)
-	if err := remote.Write(root, texts); err != nil {
-		return "", nil, err
+	if c.Token == "" {
+		return nil
 	}
-	return root, threads, remote.Save(dir, st)
+	var ask []int
+	for n, i := range st.Issues {
+		if _, ok := st.Changes[n]; !ok && i.changes() {
+			ask = append(ask, n)
+		}
+	}
+	slices.Sort(ask)
+	changes, err := c.changed(ctx, repo, ask)
+	maps.Copy(st.Changes, changes)
+	return err
 }
 
-// all reads a list to its end. The oldest come first: what is new then comes at
-// the end, and nothing moves to a page that was read already.
-func all[T any](ctx context.Context, c *Client, repo, list string, since time.Time) (out []T, now time.Time, err error) {
+// all reads a list from its place to its end. The oldest come first: what is new
+// then comes at the end, and nothing moves to a page that was read already. With
+// an error, it gives what came until then, and the next call goes on from there.
+func all[T any](ctx context.Context, c *Client, repo, list string, at *place) (out []T, err error) {
 	q := url.Values{"sort": {"created"}, "direction": {"asc"}, "per_page": {"100"}}
 	if list == "issues" {
 		q.Set("state", "all")
 	}
-	if !since.IsZero() {
-		q.Set("since", since.UTC().Format(time.RFC3339))
+	if !at.Since.IsZero() {
+		q.Set("since", at.Since.UTC().Format(time.RFC3339))
 	}
 	next := c.URL + "/repos/" + repo + "/" + list + "?" + q.Encode()
+	on := strings.HasPrefix(at.Page, c.URL+"/") // no other server must get the token
+	if on {
+		// The last page comes again, as what was deleted since then moved others to it.
+		next = at.Page
+	} else {
+		at.Began = time.Time{}
+	}
 	for next != "" {
 		var part []T
 		h, err := c.get(ctx, http.MethodGet, next, nil, &part)
 		if err != nil {
-			return nil, now, fmt.Errorf("%s of %s: %w", list, repo, err)
+			return out, fmt.Errorf("%s of %s: %w", list, repo, err)
 		}
 		out = append(out, part...)
-		if now.IsZero() {
+		if at.Began.IsZero() {
 			// The clock of the server counts, as it writes the times.
-			if now, err = http.ParseTime(h.Get("Date")); err != nil {
-				return nil, now, fmt.Errorf("%s of %s: the answer has no date", list, repo)
+			if at.Began, err = http.ParseTime(h.Get("Date")); err != nil {
+				return out, fmt.Errorf("%s of %s: the answer has no date", list, repo)
 			}
 		}
+		at.Page = next
 		if next = following(h.Get("Link")); next != "" && !strings.HasPrefix(next, c.URL+"/") {
-			return nil, now, errors.New("GitHub names another server for the next page") // it must not get the token
+			return out, errors.New("GitHub names another server for the next page") // it must not get the token
 		}
 	}
-	return out, now, nil
+	// The answer can be a little older than its date.
+	*at = place{Since: at.Began.Add(-time.Minute)}
+	if on { // the list began in another run, and more can have changed since then
+		more, err := all[T](ctx, c, repo, list, at)
+		return append(out, more...), err
+	}
+	return out, nil
 }
 
 var link = regexp.MustCompile(`<([^<>]+)>;\s*rel="next"`)

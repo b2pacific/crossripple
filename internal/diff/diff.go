@@ -2,6 +2,7 @@
 package diff
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -161,7 +162,7 @@ func read(root, path string) []byte {
 	if err != nil {
 		return nil // a new file
 	}
-	return b
+	return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) // as the index reads it
 }
 
 // changed lists the functions that a file had before and that are different now.

@@ -19,6 +19,7 @@ func TestFields(t *testing.T) {
 		js     = "const app = require('express')();\napp.get('/items/:id', (req, res) => {\n  res.json({ name: 'a', unitPrice: 1, maker: { city: 'x' } });\n});\n"
 		net    = "[Route(\"items\")]\nclass ItemsController {\n  [HttpGet(\"{id}\")]\n  public ActionResult<Item> One(int id) { return x; }\n  [HttpPost]\n  public void Add([FromBody] NewItem item) { }\n}\nrecord Item(string Name, int UnitPrice);\nclass NewItem { public required string Name { get; set; }\n public string Color { get; set; } }\n"
 		nest   = "import { Controller, Get } from '@nestjs/common';\ninterface Item { name: string; unitPrice: number; maker?: { city: string }[] }\n@Controller('items')\nexport class Items {\n  @Get(':id')\n  one(): Promise<Item> { return this.load(); }\n}\n"
+		row    = "from fastapi import FastAPI\nfrom pydantic import BaseModel\napp = FastAPI()\nclass Item(BaseModel):\n    name: str\n    unitPrice: int\nclass Row(BaseModel):\n    unitPrice: int\n@app.get('/items/{id}')\ndef one(id: str) -> Item:\n    row: Row = load(id)\n    return convert(row)\n"
 	)
 	s := storetest.Open(t)
 	rules, err := contract.Load("")
@@ -53,6 +54,7 @@ func TestFields(t *testing.T) {
 		{"app.py", fast, "    unitPrice: int\n", "    unitPrice: Optional[str]\n", "unitPrice type show:5"},
 		{"app.py", fast, "color: str = 'red'", "color: str", "color needed add"},
 		{"app.py", fast, "color: str = 'red'", "color: str = 'red'\n    size: int = 1", ""},
+		{"app.py", strings.ReplaceAll(row, "\n", "\r\n"), "    unitPrice: int\r\n", "", "unitPrice removed show:5"}, // as on Windows
 		{"main.go", goSrc, "json:\"unitPrice\"", "json:\"cost\"", "unitPrice removed show:5"},
 		{"main.go", goSrc, "secret int", "hidden int", ""},
 		{"main.go", goSrc, "validate:\"required\"`\n", "validate:\"required\"`\n\tColor string `json:\"color\" validate:\"required\"`\n", "color needed add"},

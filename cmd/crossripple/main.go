@@ -326,7 +326,7 @@ func fill(ctx context.Context, s *store.Store, client *embed.Client, log io.Writ
 	}
 	if err != nil {
 		// Search by words works without vectors, so the index is not lost.
-		fmt.Fprintf(log, "embedding stopped: %v\nSearch uses words only for the rest. Run index again to go on.\n", err)
+		fmt.Fprintf(log, "not everything was embedded: %v\nSearch uses words only for the rest. Run index again to try it once more.\n", err)
 	}
 }
 

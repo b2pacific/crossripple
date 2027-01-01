@@ -159,3 +159,63 @@ func TestChanged(t *testing.T) {
 		}
 	}
 }
+
+// What was read before an error is not read again.
+func TestGoesOn(t *testing.T) {
+	var asked []string
+	fail := ""
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		what, page := r.URL.Path, r.URL.Query().Get("page")
+		switch b, _ := io.ReadAll(r.Body); {
+		case what == "/graphql":
+			what = regexp.MustCompile(`number: \d+`).FindString(string(b))
+		case what != "/repos/a/b/issues":
+			w.Header().Set("Date", "Tue, 06 Jan 2026 12:00:00 GMT")
+			fmt.Fprint(w, "[]")
+			return
+		default:
+			what = "page " + page + r.URL.Query().Get("since")
+		}
+		asked = append(asked, what)
+		if what == fail {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(403)
+			return
+		}
+		if strings.HasPrefix(what, "number") {
+			fmt.Fprint(w, `{"data":{"repository":{}}}`)
+			return
+		}
+		w.Header().Set("Date", "Tue, 06 Jan 2026 12:00:00 GMT")
+		from := map[string]int{"page ": 1, "page 2": 31, "page 3": 61}[what]
+		if from == 0 { // nothing is new
+			fmt.Fprint(w, "[]")
+			return
+		}
+		if from < 61 {
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/a/b/issues?page=%d>; rel="next"`, srv.URL, from/30+2))
+		}
+		var all []string
+		for n := from; n < from+30; n++ {
+			all = append(all, fmt.Sprintf(`{"number":%d,"title":"Faster","state":"open","pull_request":{}}`, n))
+		}
+		fmt.Fprint(w, "["+strings.Join(all, ",")+"]")
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, Token: "x", Dir: t.TempDir()}
+	for _, tc := range []struct{ fail, asked string }{
+		{"page 3", "page , page 2, page 3"},
+		{"number: 51", "page 2, page 3, page 2026-01-06T11:59:00Z, number: 1, number: 51"},
+		{"", "page 2026-01-06T11:59:00Z, number: 51"},
+	} {
+		asked, fail = nil, tc.fail
+		_, threads, err := c.Sync(t.Context(), "a/b", false)
+		if (err != nil) != (fail != "") || err == nil && len(threads) != 90 {
+			t.Error(len(threads), err)
+		}
+		if got := strings.Join(asked, ", "); got != tc.asked {
+			t.Errorf("%s, want %s", got, tc.asked)
+		}
+	}
+}
