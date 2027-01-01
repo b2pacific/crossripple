@@ -299,3 +299,54 @@ func TestSettings(t *testing.T) {
 		t.Errorf("%q, want %s", got, want)
 	}
 }
+
+// Programs can have another name in a registry than their folder.
+func TestRegisteredNames(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	name := func(n string) string { return "spring:\n  application:\n    name: " + n + "\n" }
+	java := "import org.springframework.web.bind.annotation.*;\nclass A {\n  @GetMapping(\"/%s\")\n  String all() { return x; }\n}\n"
+	storetest.Write(t, root, map[string]string{
+		"edge/pom.xml": "<a/>", "edge/src/main/resources/bootstrap.yml": name("gateway"),
+		"money/pom.xml": "<a/>", "money/src/main/resources/application.properties": "spring.application.name=billing\n",
+		"money/A.java":      fmt.Sprintf(java, "bills"),
+		"store-app/pom.xml": "<a/>", "store-app/src/main/resources/bootstrap.yml": name("store"),
+		"store-api/pom.xml": "<a/>", "store-api/A.java": fmt.Sprintf(java, "items"), // its folder looks like the store
+		"one/pom.xml": "<a/>", "one/src/main/resources/bootstrap.yml": name("twice"),
+		"two/pom.xml": "<a/>", "two/src/main/resources/bootstrap.yml": name("twice"),
+		"two/src/test/resources/bootstrap.yml": name("gateway"),
+		"web/package.json":                     "{}", "web/a.js": "fetch('http://BILLING/bills');\n",
+		"config/repo/gateway.yml": "spring:\n  cloud:\n    gateway:\n      routes:\n        - uri: lb://store\n          predicates: [Path=/s/**]\n" +
+			"        - uri: lb://twice\n          predicates: [Path=/t/**]\n",
+		"config/repo/billing-docker.yml": "a: 1\n",
+		"config/repo/twice.yml":          "a: 1\n",
+	})
+	storetest.Index(t, s, "shop", root)
+	for p, want := range map[string]string{"gateway": "edge", "billing-docker": "money", "twice": "shop"} {
+		var got string
+		if err := s.QueryRow(t.Context(), `SELECT service FROM file WHERE path = $1`, "config/repo/"+p+".yml").Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q, want %q, %v", p, got, want, err)
+		}
+	}
+	g, err := query.Reader{Store: s}.Graph(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range g.Services() {
+		got = append(got, fmt.Sprintf("%s %s %.0f", e.From, e.To, 100*e.Sure))
+	}
+	if want := "edge store-app 100, web money 100"; strings.Join(got, ", ") != want {
+		t.Errorf("%q, want %s", got, want)
+	}
+	if found := g.Find("billing"); len(found) != 0 {
+		t.Error("a name is no contract", found[0])
+	}
+	// The name can change without the files that it is for.
+	storetest.Write(t, root, map[string]string{"edge/src/main/resources/bootstrap.yml": name("other")})
+	storetest.Index(t, s, "shop", root)
+	var now string
+	if err := s.QueryRow(t.Context(), `SELECT service FROM file WHERE path = 'config/repo/gateway.yml'`).Scan(&now); err != nil || now != "shop" {
+		t.Errorf("%q %v", now, err)
+	}
+}

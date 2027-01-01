@@ -331,3 +331,33 @@ func TestAsyncOnly(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestNames(t *testing.T) {
+	for _, tc := range []struct{ path, src, want string }{
+		{"a/bootstrap.yml", "spring:\n  application:\n    name: orders\n", "orders"},
+		{"a/bootstrap.yml", "spring:\n  application.name: orders\n", "orders"},
+		{"application-docker.yaml", "spring.application.name: 'orders'\n", "orders"},
+		{"application.yml", "spring:\n  application:\n    name: ${APP_NAME:orders}\n---\nspring:\n  application:\n    name: orders-eu\n---\nspring:\n  application:\n    name: orders\n", "orders orders-eu"},
+		{"application.yml", "spring:\n  application:\n    name: ${APP_NAME}\n", ""},
+		{"application.yml", "application:\n  name: x\nspring:\n  name: y\n", ""},
+		{"application.properties", "a=1\r\nspring.application.name = orders\r\n#spring.application.name=old\r\n", "orders"},
+		{"orders.yml", "spring:\n  application:\n    name: orders\n", ""},
+		{"application.yml", "spring: [\n name", ""},
+	} {
+		if got := strings.Join(Names(tc.path, tc.src), " "); got != tc.want {
+			t.Errorf("%s %q: %q, want %q", tc.path, tc.src, got, tc.want)
+		}
+	}
+}
+
+// Many addresses in one function are many programs.
+func TestAddresses(t *testing.T) {
+	rules, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := source.Parse("a.java", []byte("class A {\n  void all() {\n    health(\"http://orders\");\n    health(\"http://users\");\n    health(\"http://users\");\n  }\n}\n"))
+	if got, want := links(rules.Extract(f, Consts{})), "3 uses ANY / @orders in A.all\n4 uses ANY / @users in A.all"; got != want {
+		t.Errorf("%s\nwant\n%s", got, want)
+	}
+}
