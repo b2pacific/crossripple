@@ -21,7 +21,7 @@ func documents(text string) (out []*yaml.Node) {
 }
 
 var (
-	aboutRoutes = regexp.MustCompile(`^(spring\.cloud\.gateway|zuul)\.`)
+	aboutRoutes = regexp.MustCompile(`^(spring\.cloud\.(gateway|stream)|zuul)\.`)
 	nextProfile = regexp.MustCompile(`^[#!]---\s*$`)
 	index       = regexp.MustCompile(`\[(\d+)\]`)
 	escaped     = regexp.MustCompile(`\\(.)`)
@@ -34,8 +34,8 @@ type property struct {
 	below map[string]*property
 }
 
-// properties reads the routes of a gateway in a .properties file into the form that
-// they have in YAML: a.b[0].c=d is {a: {b: [{c: d}]}}.
+// properties reads the routes of a gateway and the topics in a .properties file into
+// the form that they have in YAML: a.b[0].c=d is {a: {b: [{c: d}]}}.
 func properties(text string) (out []*yaml.Node) {
 	top := &property{}
 	end := func() {

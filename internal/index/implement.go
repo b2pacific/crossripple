@@ -108,7 +108,7 @@ func implement(ctx context.Context, tx pgx.Tx, repo int64) error {
 func readTypes(ctx context.Context, tx pgx.Tx, repo int64, which string, names []string) ([]typ, error) {
 	rows, err := tx.Query(ctx, `SELECT l.file_id, f.path, f.service, l.key, l.method, l.path, l.host, l.open, l.target, l.line, l.symbol
 		FROM link l JOIN file f ON f.id = l.file_id
-		WHERE l.repo_id = $1 AND l.role = 'type' AND NOT f.test AND `+which+` AND ($2::text[] IS NULL OR l.key = ANY($2)) ORDER BY f.path, l.line, l.id`, repo, names)
+		WHERE l.repo_id = $1 AND l.role = 'type' AND l.kind = 'type' AND NOT f.test AND `+which+` AND ($2::text[] IS NULL OR l.key = ANY($2)) ORDER BY f.path, l.line, l.id`, repo, names)
 	if err != nil {
 		return nil, err
 	}
