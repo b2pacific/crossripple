@@ -70,7 +70,7 @@ func (q Reader) Graph(ctx context.Context) (*Graph, error) {
 	rows, err := q.Store.Query(ctx, `SELECT r.name, f.service, f.path, l.line, coalesce(s.full_name, l.symbol), f.test, coalesce(l.symbol_id, 0),
 		l.kind, l.role, l.key, l.method, l.path, l.host, l.open, l.target, l.rule
 		FROM link l JOIN file f ON f.id = l.file_id JOIN repo r ON r.id = l.repo_id LEFT JOIN symbol s ON s.id = l.symbol_id
-		WHERE $1::text[] IS NULL OR r.name = ANY($1) ORDER BY r.name, f.path, l.line, l.id`, q.Repos)
+		WHERE l.role <> 'type' AND ($1::text[] IS NULL OR r.name = ANY($1)) ORDER BY r.name, f.path, l.line, l.id`, q.Repos)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (q Reader) Graph(ctx context.Context) (*Graph, error) {
 		if l.Role == string(contract.Named) && !l.Test {
 			g.names = append(g.names, l)
 		}
-		return l.Role == string(contract.Named) || l.Role == string(contract.IsType)
+		return l.Role == string(contract.Named)
 	})
 	if err := q.methods(ctx, g); err != nil {
 		return nil, err
@@ -446,7 +446,7 @@ func (g *Graph) Declared(repo string) []Match {
 // specified says whether a link is in a file such as OpenAPI, and not at an
 // interface in the code.
 func (l *Link) specified() bool {
-	return l.Role == string(contract.Declares) && l.Rule != "spring"
+	return l.Role == string(contract.Declares) && l.Rule != "spring" && l.Rule != "feign"
 }
 
 func (g *Graph) declares(repo, key string) bool {

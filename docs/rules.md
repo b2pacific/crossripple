@@ -42,7 +42,7 @@ Files can hold more than one rule, with `---` between them.
 | `rooted` | `true` if a path that begins with `/` does not get the one of the class in front |
 | `beside`, `unless` | other annotations of the same function: those that can have the path, and those for which the rule is not used |
 | `base` | arguments that a client is made with and that have the address of all its calls, such as `base_url` |
-| `service` | annotation of the class that names the service, as in `@FeignClient("orders")` |
+| `service` | annotation of the class that names the service, as in `@FeignClient("orders")`; its `path` stands in front of all others |
 | `group`, `group_path` | functions that make a group of routes, and where its path is |
 | `handler` | `true` if an argument is the function that answers |
 

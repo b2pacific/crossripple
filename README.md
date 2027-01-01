@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 17 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 18 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **six projects that nothing was changed for**, it finds **9 of 30** links between services.
-- On the eleven projects that led to improvements, it finds 79 of 96. That number is flattering, as the code was corrected with them.
+- On **six projects that nothing was changed for**, it finds **16 of 38** links between services.
+- On the twelve projects that led to improvements, it finds 87 of 105. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -276,7 +276,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 |---|---|
 | Languages | Java, C#, Python, Go, JavaScript, TypeScript, and the scripts in Vue and Svelte files |
 | Servers | Spring (also with the endpoints at an interface in the same repository), ASP.NET, NestJS, Express, Fastify, Next.js, Flask, FastAPI, Go `net/http`, chi, gin, echo and similar |
-| Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign, OkHttp, HttpClient, and some generated clients (Kiota, OpenAPI for TypeScript) |
+| Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign (also with the client in a library of the same repository), OkHttp, HttpClient, and some generated clients (Kiota, OpenAPI for TypeScript) |
 | Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; by the name of the topic or queue |
 | gRPC | clients and servers in all six languages |
 | Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, also with routes in the files of Spring Cloud Config |

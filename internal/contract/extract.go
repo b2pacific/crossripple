@@ -69,6 +69,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 						continue
 					}
 					resolve := resolver(f, i, s.From)
+					host, front := r.service(f, i)
 					if f.Lang == "csharp" {
 						resolve = tokens(f, i, resolve)
 					}
@@ -85,6 +86,14 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 							before = all
 						}
 					}
+					if front != "" {
+						if len(before) == 0 {
+							before = []string{""}
+						}
+						for i, b := range before {
+							before[i] = join(front, b)
+						}
+					}
 					from := []source.Args{a.Args}
 					if _, ok := pick(a.Args, r.Path, resolve); !ok { // [HttpGet] [Route("{id}")]
 						if b := annotated(s, r.Beside); b != nil {
@@ -94,7 +103,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 					for _, args := range from {
 						for _, l := range r.links(args, last, recv, "", before, resolve) {
 							if l.Host == "" {
-								l.Host = r.service(f, i)
+								l.Host = host
 							}
 							add(l, r, a.Line, i)
 						}
@@ -144,7 +153,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			}
 		}
 	}
-	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f), addresses(f, out), rs.springTypes(f)) {
+	for _, l := range slices.Concat(grpcLinks(f), fileRoutes(f), generated(f), addresses(f, out)) {
 		same := func(x Link) bool {
 			return x.Kind == l.Kind && x.Role == l.Role && x.Key == l.Key && x.Symbol == l.Symbol && x.Host == l.Host
 		}
@@ -152,7 +161,7 @@ func (rs Rules) Extract(f *source.File, consts Consts) []Link {
 			out = append(out, l)
 		}
 	}
-	return out
+	return slices.Concat(out, rs.springTypes(f), javaVariables(f))
 }
 
 // annotated are the arguments of the annotations of a symbol with these names.
@@ -254,7 +263,7 @@ func (r *Rule) links(a source.Args, name, receiver, before string, classes []str
 			continue
 		}
 		for _, m := range r.methods(a, name, receiver, &t, resolve) {
-			if r.Role == Uses && !strings.Contains(t, "/") && before == "" {
+			if r.Role == Uses && !strings.Contains(t, "/") && before == "" && (len(r.Annotation) == 0 || t == "" && classes[0] == "") {
 				continue // a key or a word, not a path
 			}
 			for i, c := range classes {
@@ -355,18 +364,26 @@ func (r *Rule) classes(f *source.File, symbol int) []string {
 	return nil
 }
 
-// service is the name in an annotation such as FeignClient("orders").
-func (r *Rule) service(f *source.File, symbol int) string {
-	for p := f.Symbols[symbol].Parent; p >= 0; p = f.Symbols[p].Parent {
+// service is the name in an annotation such as FeignClient("orders"), and the path
+// that it puts in front.
+func (r *Rule) service(f *source.File, symbol int) (host, front string) {
+	for p := symbol; p >= 0; p = f.Symbols[p].Parent {
 		for _, a := range f.Symbols[p].Annotations {
-			if _, last := cut(a.Name); matches(r.Service, last) {
-				if v, ok := pick(a.Args, []string{"name", "value", "0"}, resolver(f, p, f.Symbols[p].From)); ok && name.MatchString(v.Text) {
-					return v.Text
-				}
+			_, last := cut(a.Name)
+			if !matches(r.Service, last) {
+				continue
 			}
+			resolve := resolver(f, p, f.Symbols[p].From)
+			if v, ok := pick(a.Args, []string{"name", "value", "0"}, resolve); ok && name.MatchString(v.Text) {
+				host = v.Text
+			}
+			if v, ok := pick(a.Args, []string{"path"}, resolve); ok && v.Known {
+				front = v.Text
+			}
+			return host, front
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // group follows a router back to where it was made: v1 := r.Group("/v1").

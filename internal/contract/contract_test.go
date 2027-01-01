@@ -88,6 +88,9 @@ func TestMatch(t *testing.T) {
 func links(ls []Link) string {
 	var out []string
 	for _, l := range ls {
+		if l.Role == IsType {
+			continue // no contract
+		}
 		s := fmt.Sprintf("%d %s %s", l.Line, l.Role, l.Key)
 		if l.Host != "" {
 			s += " @" + l.Host
@@ -372,11 +375,13 @@ func TestSpringTypes(t *testing.T) {
 		"@RestController\n@RequestMapping({\"/v1\"})\npublic class A extends com.x.Base<Map<K, V>> implements Api<Item>, com.x.Other {\n}": "A controller /v1 true Base,Api,Other",
 		"@RestController class A implements Api { @GetMapping(\"/x\") int x() { return 1; } }":                                             "A controller  false Api",
 		"@RequestMapping(produces = \"a/b\") @Controller class A implements Api {}":                                                        "A controller  true Api",
-		"@Service class A implements Api {}":                                      "",
-		"@RestController class A {}":                                              "",
-		"@RequestMapping(\"items\") public interface Api extends One, Two<X> {}":  "Api interface /items true One,Two",
-		"@RestController record A(Service implementsIt, int b) implements Api {}": "A controller  false Api",
-		"/** class A { */ sealed interface Api permits B {}":                      "Api interface  false ",
+		"@Service class A implements Api {}":                                                             "",
+		"@RestController class A {}":                                                                     "",
+		"@RequestMapping(\"items\") public interface Api extends One, Two<X> {}":                         "Api interface /items true One,Two",
+		"@RestController record A(Service implementsIt, int b) implements Api {}":                        "A controller  false Api",
+		"/** class A { */ sealed interface Api permits B {}":                                             "Api interface  false ",
+		"@FeignClient(value = \"a\", path = \"x\") @RequestMapping(\"/y\") interface Api extends One {}": "Api interface /y true One; Api client /x false One",
+		"import a.b.Api;\nimport a.c.*;\nimport java.util.*;\nimport org.slf4j.Logger;\nclass A { Api api; Logger log; Repo<X> repo; int f(String s, Api unused) { log.info(s.trim()); repo.one(); return this.api.one(); } }": "Api variable a/b/Api.java false api; Repo variable Repo.java,a/c/Repo.java false repo",
 	} {
 		var got []string
 		for _, l := range rules.Extract(source.Parse("a.java", []byte(head+src)), Consts{}) {

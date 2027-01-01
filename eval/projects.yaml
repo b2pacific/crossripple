@@ -157,7 +157,7 @@
     gateway-app: [greeting-service, time-service]
 - url: https://github.com/cjbi/weshop
   commit: f0235908c1cf07e53bdbab53bb16af77653c82ee
-  last: true
+  first: 1
   source: which program imports which Feign client, the queues of RabbitMQ, and the address in weshop-wechat-ui
   links:
     weshop-wechat: [weshop-goods, weshop-user, weshop-order]
@@ -165,3 +165,14 @@
     weshop-example-consumer: [weshop-example-provider]
     weshop-user: [weshop-wechat]
     weshop-wechat-ui: [weshop-wechat]
+- url: https://github.com/newbee-ltd/newbee-mall-cloud
+  commit: e2f89906e7bb286d89f7f167ddc25bfd30ae9723
+  last: true
+  source: the routes in application.properties of the gateways, and which class has a field for which Feign client
+  links:
+    newbee-mall-cloud-gateway-admin: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web, newbee-mall-cloud-recommend-web, newbee-mall-cloud-order-web]
+    newbee-mall-cloud-gateway-mall: [newbee-mall-cloud-user-web, newbee-mall-cloud-recommend-web, newbee-mall-cloud-goods-web, newbee-mall-cloud-shop-cart-web, newbee-mall-cloud-order-web]
+    newbee-mall-cloud-goods-web: [newbee-mall-cloud-user-web]
+    newbee-mall-cloud-order-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web, newbee-mall-cloud-shop-cart-web]
+    newbee-mall-cloud-recommend-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web]
+    newbee-mall-cloud-shop-cart-web: [newbee-mall-cloud-user-web, newbee-mall-cloud-goods-web]
