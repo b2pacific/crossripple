@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -91,10 +90,12 @@ func spec(path, text string) []Link {
 		return openAPI(text)
 	case strings.Contains(text, "services:") && strings.Contains(text, "routes:") && strings.Contains(text, "_format_version"):
 		return kong(text)
-	case strings.Contains(text, "gateway:") && strings.Contains(text, "predicates:"):
-		return springGateway(documents(text))
-	case strings.Contains(text, "zuul:") && strings.Contains(text, "routes:"):
-		return zuul(documents(text))
+	case strings.Contains(text, "gateway") && strings.Contains(text, "predicates"), strings.Contains(text, "zuul") && strings.Contains(text, "routes"):
+		docs := documents(text)
+		for _, d := range docs {
+			apart(d, 0)
+		}
+		return append(springGateway(docs), zuul(docs)...)
 	}
 	return nil
 }
@@ -193,81 +194,6 @@ func usual(s string) string {
 	}
 	return s
 }
-
-// springGateway reads the routes of Spring Cloud Gateway.
-func springGateway(docs []*yaml.Node) []Link {
-	type routes []struct {
-		URI        string      `yaml:"uri"`
-		Predicates []yaml.Node `yaml:"predicates"`
-		Filters    []yaml.Node `yaml:"filters"`
-	}
-	type gateway struct {
-		Routes routes `yaml:"routes"`
-		Server struct {
-			Flux struct {
-				Routes routes `yaml:"routes"`
-			} `yaml:"webflux"`
-			MVC struct {
-				Routes routes `yaml:"routes"`
-			} `yaml:"webmvc"`
-		} `yaml:"server"`
-	}
-	var out []Link
-	for _, d := range docs {
-		var doc struct {
-			Spring struct {
-				Cloud struct {
-					Gateway gateway `yaml:"gateway"`
-				} `yaml:"cloud"`
-			} `yaml:"spring"`
-		}
-		if d.Decode(&doc) != nil {
-			continue
-		}
-		g := doc.Spring.Cloud.Gateway
-		for _, r := range slices.Concat(g.Routes, g.Server.Flux.Routes, g.Server.MVC.Routes) {
-			_, host, _ := strings.Cut(usual(r.URI), "://")
-			host, _, _ = strings.Cut(host, "/")
-			host, _, _ = strings.Cut(host, ":")
-			strip, from, to := 0, "", ""
-			for _, f := range r.Filters {
-				if n, ok := strings.CutPrefix(f.Value, "StripPrefix="); ok {
-					strip, _ = strconv.Atoi(n)
-				}
-				if m := rewritePath.FindStringSubmatch(f.Value); m != nil {
-					from, to = m[1], m[2]
-				}
-			}
-			for _, p := range r.Predicates {
-				paths, ok := strings.CutPrefix(p.Value, "Path=")
-				if !ok {
-					continue
-				}
-				for s := range strings.SplitSeq(paths, ",") {
-					l, ok := httpLink(Routes, "", strings.TrimSuffix(strings.TrimSpace(s), "/**"))
-					if !ok {
-						continue
-					}
-					parts := strings.Split(strings.Trim(l.Path, "/"), "/")
-					l.To = strings.Join(parts[min(max(strip, 0), len(parts)):], "/")
-					if l.To != "" {
-						l.To = "/" + l.To
-					}
-					if from != "" && from == l.Path {
-						l.To = strings.TrimSuffix(to, "/")
-					}
-					l.Host, l.Line, l.Rule = host, p.Line, "spring-gateway"
-					out = append(out, l)
-				}
-			}
-		}
-	}
-	return out
-}
-
-// rewritePath is for the usual form, where only the beginning of a path changes:
-// RewritePath=/orders/(?<path>.*), /api/$\{path}
-var rewritePath = regexp.MustCompile(`^RewritePath=\^?(/[\w/.-]*?)(?:/\??)?\(\?<\w+>(?:/\??)?\.\*\)\$?\s*,\s*(/?[\w/.-]*?)\$\\?\{\w+\}$`)
 
 // zuul reads the routes of Zuul. What it learns from a registry while it runs is
 // in no file; see Registry.

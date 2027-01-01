@@ -324,8 +324,36 @@
     product-recommendation-service: [product-catalog-service, user-service]
 - url: https://github.com/niccotte404/microservices
   commit: ab7d231fd8ddea20c9ab44616dcb1222bff8edfa
-  last: true
+  first: 2
   source: the route in application.properties of the gateway, and which class has a field for which Feign client
   links:
     api-gateway: [client]
     client: [fraud, notification]
+- url: https://github.com/igorkosandyak/spring-cloud-demo
+  commit: 4dbb435a8f0844551de2aa58630bf27ce58a6be3
+  last: true
+  source: the routes in GatewayConfig.java, and the addresses in the code
+  links:
+    gateway-service: [user-service, auth-service]
+    auth-service: [user-service]
+    user-service: [departments-service]
+- url: https://github.com/mostafacs/ecommerce-microservices-spring-reactive-webflux
+  commit: 919ad2b751d095a3679b445ebad27b77e42b0cef
+  last: true
+  source: the routes in Application.java of the gateway
+  links:
+    gateway: [authentication, product, order]
+- url: https://github.com/Sergio-Al/spring-microservices
+  commit: 3a503f1c2a0cc70885edc690284918bab8bf25c4
+  last: true
+  source: the routes in application.properties of the gateway, and the addresses in the code
+  links:
+    api-gateway: [warehouse, sales, accounting]
+    sales: [warehouse, accounting]
+- url: https://github.com/YunusEmreNalbant/sample-spring-microservices-with-webflux
+  commit: a1e2a940795ff8e584704a2b07ffccb8d84cf6c0
+  last: true
+  source: the routes in application.yaml of the gateway, and the addresses in WebClientConfig.java
+  links:
+    api-gateway: [user-service, rent-service, vehicle-service]
+    rent-service: [user-service, vehicle-service]
