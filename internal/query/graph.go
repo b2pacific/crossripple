@@ -292,6 +292,9 @@ func (g *Graph) join() {
 			try(c, 0.8, ", if the unknown end of the path is left out", nil)
 		}
 		for _, r := range routes {
+			if h != "" && h != "localhost" && known(h) && !named(r.Service, h) && !named(r.Repo, h) {
+				continue // it goes to another one, and not through this gateway
+			}
 			for _, c := range append([]contract.Link{u.c}, loose...) {
 				if c, ok := contract.Through(c, r.c); ok {
 					try(c, 0.95, " behind the gateway", r)

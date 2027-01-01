@@ -111,7 +111,7 @@
     Webhooks.API: [Identity.API]
 - url: https://github.com/piomin/sample-spring-microservices-new
   commit: dd3b6476dcf7fe6f9818f821dd83bc3efff02d9e
-  last: true
+  first: 3
   source: routes of the gateway, and the names of the Feign clients
   links:
     gateway-service: [employee-service, department-service, organization-service]
@@ -125,3 +125,20 @@
     frontend: [auth-api, todos-api]
     auth-api: [users-api]
     log-message-processor: [todos-api]
+- url: https://github.com/yidongnan/spring-cloud-netflix-example
+  commit: 3b86bf0e20a7c7da8f4e3e7e2cb15bf4cd407743
+  last: true
+  source: routes of Zuul in bootstrap.yml, and the name of the Feign client
+  links:
+    zuul: [service-a]
+    service-a: [service-b]
+- url: https://github.com/mohamed-taman/Springy-Store-Microservices
+  commit: bb506d4c50ffd57e2d4df45737ca6fe5c29636b8
+  last: true
+  source: config/repo/*.yml, with the destinations of the messages, and the health checks of the gateway
+  links:
+    edge-server: [store-service, authorization-server, eureka-server, config-server, product-service, recommendation-service, review-service]
+    store-service: [product-service, recommendation-service, review-service, authorization-server]
+    product-service: [store-service]
+    recommendation-service: [store-service]
+    review-service: [store-service]

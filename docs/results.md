@@ -1,6 +1,6 @@
 # Results
 
-Measured on 26 December 2026 with `make eval`, on 12 public projects at fixed commits.
+Measured on 1 January 2027 with `make eval`, on 14 public projects at fixed commits.
 
 ## Links between services
 
@@ -10,30 +10,31 @@ For each project, the true links were written down from its deployment files, su
 |---|---|---|---|---|---|
 | microservices-demo | 16 | 15 | was used while writing | 15 of 16 | 0 |
 | spring-petclinic-microservices | 6 | 6 | was used while writing | 6 of 6 | 0 |
-| opentelemetry-demo | 12 | 11 | 1 | 11 of 19 | 2 |
+| opentelemetry-demo | 12 | 12 | 1 | 12 of 19 | 2 |
 | retail-store-sample-app | 6 | 5 | 0 | 5 of 6 | 0 |
-| piggymetrics | 9 | 6 | 4 | 6 of 9 | 0 |
+| piggymetrics | 9 | 7 | 4 | 7 of 9 | 0 |
 | aks-store-demo | 4 | 3 | 2 | 3 of 9 | 1 |
 | robot-shop | 11 | 10 | 8 | 10 of 13 | 5 |
 | bank-of-anthos | 7 | 5 | 1 | 5 of 7 | 3 |
 | microservice | 5 | 2 | 0 | 2 of 5 | 0 |
 | eShop | 9 | 1 | this is it | 1 of 9 | 2 |
-| sample-spring-microservices-new | 6 | 3 | this is it | 3 of 6 | 3 |
+| sample-spring-microservices-new | 6 | 6 | 3 | 6 of 6 | 0 |
 | microservice-app-example | 4 | 2 | this is it | 2 of 4 | 0 |
-| **All that led to changes** | 76 | 63 |  | 63 of 90 | 11 |
-| **All that came last** | 19 | 6 |  | 6 of 19 | 5 |
+| spring-cloud-netflix-example | 2 | 2 | this is it | 2 of 2 | 0 |
+| Springy-Store-Microservices | 14 | 0 | this is it | 0 of 14 | 0 |
+| **All that led to changes** | 82 | 71 |  | 71 of 96 | 11 |
+| **All that came last** | 29 | 5 |  | 5 of 29 | 2 |
 
-**The number to trust is the last row: 6 of 19.** These three projects were measured once, and nothing was changed afterwards.
+**The number to trust is the last row: 5 of 29.** Nothing was changed because of what these four projects showed. Two of them, `spring-cloud-netflix-example` and `Springy-Store-Microservices`, were added when the routes of gateways were improved, and their links were written down before they were measured.
 
-The other projects were used to improve crossripple. Seven of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 16 of 54 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds. That is why 63 of 76 is found now, and why this number says little about your code.
+The other projects were used to improve crossripple. Eight of them were new when they were measured for the first time, and the column "On the first run" says what was found then: 19 of 60 together. The mistakes they showed were corrected, and most of the corrections are general: constants from other files, Vue files, generated clients, nginx, addresses that a small function builds, routes that a config server has. That is why 71 of 82 is found now, and why this number says little about your code.
 
 What was missed, and what was found although it is not in the list:
 
 - microservices-demo, missed: frontend → shoppingassistantservice
-- opentelemetry-demo, missed: accounting → checkout
 - opentelemetry-demo, not in the list: load-generator → agent, opentelemetry-demo → frontend
 - retail-store-sample-app, missed: load-generator → ui
-- piggymetrics, missed: gateway → auth-service, notification-service → auth-service, statistics-service → auth-service
+- piggymetrics, missed: notification-service → auth-service, statistics-service → auth-service
 - aks-store-demo, missed: makeline-service → order-service
 - aks-store-demo, not in the list: store-admin → ai-service
 - robot-shop, missed: dispatch → payment
@@ -43,30 +44,29 @@ What was missed, and what was found although it is not in the list:
 - microservice, missed: microservice-demo-zuul-server → microservice-demo-catalog, microservice-demo-zuul-server → microservice-demo-customer, microservice-demo-zuul-server → microservice-demo-order
 - eShop, missed: Basket.API → Identity.API, Ordering.API → Identity.API, WebApp → Basket.API, WebApp → Catalog.API, WebApp → Identity.API, WebApp → Ordering.API, WebhookClient → Identity.API, Webhooks.API → Identity.API
 - eShop, not in the list: HybridApp → Catalog.API, WebAppComponents → Catalog.API
-- sample-spring-microservices-new, missed: gateway-service → department-service, gateway-service → employee-service, gateway-service → organization-service
-- sample-spring-microservices-new, not in the list: config-service → department-service, config-service → employee-service, config-service → organization-service
 - microservice-app-example, missed: frontend → todos-api, log-message-processor → todos-api
+- Springy-Store-Microservices, missed: edge-server → authorization-server, edge-server → config-server, edge-server → eureka-server, edge-server → product-service, edge-server → recommendation-service, edge-server → review-service, edge-server → store-service, product-service → store-service, recommendation-service → store-service, review-service → store-service, store-service → authorization-server, store-service → product-service, store-service → recommendation-service, store-service → review-service
 
 Why links are missed:
 
 - **The address is only in a configuration.** In eShop, five of the eight missed links are logins through the identity service, which a library does from its settings. In `microservice`, the gateway learns its routes from a registry while it runs.
-- **The routes are in another place than the gateway.** `sample-spring-microservices-new` keeps the routes in `config-service`, so the three links are found, but from the wrong service. This counts as three missed and three extra.
+- **The endpoints and the names are in another place than the service.** `Springy-Store-Microservices` has the endpoints of its four main services at interfaces in a library that they share, so they count for the library. Its services also have other names in the registry than their folders: the folder of `gateway` is `edge-server`. None of its 14 links is found.
 - **The path is put together in a way that was not worked out**, or goes through a wrapper. A [rule](rules.md) can help with the second.
 
 Links that are "not in the list" are not all wrong. `load-gen → cart` in robot-shop is a real call that goes through the gateway, and the list has only the link to the gateway. `frontend → ledgermonolith` is another way to run Bank of Anthos, where one program has the endpoints of three.
 
 ## Search
 
-40 questions in everyday words, such as "does the sender have enough money for the transfer", written from the lists of files before the search was tried. All 12 projects are in one index. They are in [eval/questions.yaml](../eval/questions.yaml).
+40 questions in everyday words, such as "does the sender have enough money for the transfer", written from the lists of files before the search was tried. All projects are in one index. They are in [eval/questions.yaml](../eval/questions.yaml).
 
 | Search | First result is right | In the first 5 | In the first 10 | Mean time |
 |---|---|---|---|---|
-| words only | 9 of 40 | 17 of 40 | 23 of 40 | 18 ms |
+| words only | 9 of 40 | 17 of 40 | 24 of 40 | 8 ms |
 | words and meaning (`nomic-embed-text`) | 17 of 40 | 27 of 40 | 30 of 40 | 441 ms |
 
 These questions avoid the words of the code on purpose, which is hard for a search by words.
 
-The model ran on a laptop with Ollama. The time of the second row includes turning the question into a vector.
+The second row was measured on 26 December 2026, with 12 projects. The model ran on a laptop with Ollama. The time of the second row includes turning the question into a vector.
 
 ## What this does not measure
 

@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"cmp"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -11,7 +12,8 @@ import (
 )
 
 // Spec reads files that are not code: .proto, OpenAPI and the configuration of
-// the gateways nginx, Kong and Spring Cloud Gateway. It returns nothing for all others.
+// the gateways nginx, Kong, Spring Cloud Gateway and Zuul. It returns nothing for
+// all others.
 func Spec(path, text string) []Link {
 	if strings.Contains(text, "proxy_pass") && (strings.HasSuffix(path, ".conf") || strings.Contains(path, ".conf.") || strings.Contains(strings.ToLower(filepath.Base(path)), "nginx")) {
 		return nginx(text)
@@ -30,6 +32,8 @@ func Spec(path, text string) []Link {
 		return kong(text)
 	case strings.Contains(text, "gateway:") && strings.Contains(text, "predicates:"):
 		return springGateway(text)
+	case strings.Contains(text, "zuul:") && strings.Contains(text, "routes:"):
+		return zuul(text)
 	}
 	return nil
 }
@@ -157,10 +161,13 @@ func springGateway(text string) []Link {
 			_, host, _ := strings.Cut(r.URI, "://")
 			host, _, _ = strings.Cut(host, "/")
 			host, _, _ = strings.Cut(host, ":")
-			strip := 0
+			strip, from, to := 0, "", ""
 			for _, f := range r.Filters {
 				if n, ok := strings.CutPrefix(f.Value, "StripPrefix="); ok {
 					strip, _ = strconv.Atoi(n)
+				}
+				if m := rewritePath.FindStringSubmatch(f.Value); m != nil {
+					from, to = m[1], m[2]
 				}
 			}
 			for _, p := range r.Predicates {
@@ -178,10 +185,77 @@ func springGateway(text string) []Link {
 					if l.To != "" {
 						l.To = "/" + l.To
 					}
+					if from != "" && from == l.Path {
+						l.To = strings.TrimSuffix(to, "/")
+					}
 					l.Host, l.Line, l.Rule = host, p.Line, "spring-gateway"
 					out = append(out, l)
 				}
 			}
+		}
+	}
+}
+
+// rewritePath is for the usual form, where only the beginning of a path changes:
+// RewritePath=/orders/(?<path>.*), /api/$\{path}
+var rewritePath = regexp.MustCompile(`^RewritePath=\^?(/[\w/.-]*?)(?:/\??)?\(\?<\w+>(?:/\??)?\.\*\)\$?\s*,\s*(/?[\w/.-]*?)\$\\?\{\w+\}$`)
+
+// zuul reads the routes of Zuul. What it learns from a registry while it runs is
+// in no file.
+func zuul(text string) []Link {
+	var out []Link
+	for d := yaml.NewDecoder(strings.NewReader(text)); ; {
+		var doc struct {
+			Zuul struct {
+				Prefix string               `yaml:"prefix"`
+				Strip  *bool                `yaml:"stripPrefix"`
+				Routes map[string]yaml.Node `yaml:"routes"`
+			} `yaml:"zuul"`
+		}
+		if d.Decode(&doc) != nil {
+			slices.SortFunc(out, func(a, b Link) int { return a.Line - b.Line })
+			return out
+		}
+		z := doc.Zuul
+		for name, n := range z.Routes {
+			r := struct {
+				Path    string `yaml:"path"`
+				Service string `yaml:"serviceId"`
+				URL     string `yaml:"url"`
+				Strip   *bool  `yaml:"stripPrefix"`
+			}{}
+			if n.Kind == yaml.ScalarNode { // orders: /orders/**
+				r.Path = n.Value
+			} else if n.Decode(&r) != nil {
+				continue
+			}
+			host, base := cmp.Or(r.Service, name), ""
+			if _, rest, ok := strings.Cut(r.URL, "://"); ok {
+				host, base, _ = strings.Cut(rest, "/")
+				host, _, _ = strings.Cut(host, ":")
+			}
+			own := strings.TrimRight(strings.TrimSuffix(cmp.Or(r.Path, "/"+name+"/**"), "**"), "/")
+			if !strings.HasPrefix(own, "/") && own != "" {
+				own = "/" + own
+			}
+			prefix := strings.TrimSuffix(z.Prefix, "/")
+			l, ok := httpLink(Routes, "", prefix+own+"/")
+			if !ok && l.Path != "/" {
+				continue
+			}
+			// Both beginnings are taken away if nothing else is said.
+			to := ""
+			if z.Strip != nil && !*z.Strip {
+				to = prefix
+			}
+			if r.Strip != nil && !*r.Strip {
+				to += own
+			}
+			if base = strings.Trim(base, "/"); base != "" {
+				to = "/" + base + to
+			}
+			l.To, l.Host, l.Line, l.Rule = to, strings.ToLower(host), n.Line, "zuul"
+			out = append(out, l)
 		}
 	}
 }

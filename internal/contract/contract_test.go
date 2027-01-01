@@ -296,7 +296,16 @@ func TestSpec(t *testing.T) {
 		"proto":   {"a.proto", "package shop;\n/* service Old {\n} */\nservice Cart {\n  // rpc No(\n  rpc GetCart(A) returns (B) {}\n  rpc AddItem (A) returns (B);\n}\n", "6 declares Cart/GetCart\n7 declares Cart/AddItem"},
 		"openapi": {"api.yaml", "openapi: 3.0.0\nservers:\n  - url: https://x.example/api\npaths:\n  /orders/{id}:\n    parameters: []\n    get: {}\n    delete: {}\n", "7 declares GET /api/orders/{}\n8 declares DELETE /api/orders/{}"},
 		"kong":    {"kong.yml", "_format_version: \"3.0\"\nservices:\n  - name: orders\n    url: http://orders:8080/internal\n    routes:\n      - paths: [/shop/orders]\n      - paths: [/keep]\n        strip_path: false\n", "6 routes ANY /shop/orders @orders ->/internal\n7 routes ANY /keep @orders ->/internal/keep"},
-		"other":   {"a.yaml", "a: 1", ""},
+		"spring": {"a.yml", "spring:\n  cloud:\n    gateway:\n      routes:\n        - uri: lb://orders\n          predicates:\n            - Path=/shop/orders/**\n          filters:\n            - RewritePath=/shop/orders/(?<path>.*), /$\\{path}\n" +
+			"        - uri: http://users:80\n          predicates:\n            - Path=/u/**\n          filters:\n            - RewritePath=/u(?<rest>/?.*), /api/v1$\\{rest}\n" +
+			"        - uri: lb://red\n          predicates:\n            - Path=/red/**\n          filters:\n            - RewritePath=/red/?(?<segment>.*), /blue/$\\{segment}\n" +
+			"        - uri: lb://docs\n          predicates:\n            - Path=/docs/**\n          filters:\n            - RewritePath=/docs/(?<path>.*), /$\\{path}/docs\n",
+			"7 routes ANY /shop/orders @orders\n12 routes ANY /u @users ->/api/v1\n17 routes ANY /red @red ->/blue\n22 routes ANY /docs @docs ->/docs"},
+		"zuul": {"a.yml", "zuul:\n  routes:\n    orders: /o/**\n    users:\n      stripPrefix: false\n    pay:\n      path: /pay/**\n      url: http://Payment:5000/api\n    legacy:\n      path: /**\n      serviceId: old\n",
+			"3 routes ANY /o @orders\n5 routes ANY /users @users ->/users\n7 routes ANY /pay @payment ->/api\n10 routes ANY / @old"},
+		"zuul, all below a prefix": {"a.yml", "zuul:\n  prefix: /api\n  routes:\n    orders:\n      path: /o/**\n      stripPrefix: false\n---\nzuul:\n  prefix: /api\n  stripPrefix: false\n  routes:\n    users: /u/**\n",
+			"5 routes ANY /api/o @orders ->/o\n12 routes ANY /api/u @users ->/api"},
+		"other": {"a.yaml", "a: 1", ""},
 	} {
 		if got := links(Spec(tc.path, tc.src)); got != tc.want {
 			t.Errorf("%s:\n%s\n\nwant:\n%s", name, got, tc.want)
