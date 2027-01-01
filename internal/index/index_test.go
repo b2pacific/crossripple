@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/b2pacific/crossripple/internal/index"
+	"github.com/b2pacific/crossripple/internal/query"
 	"github.com/b2pacific/crossripple/internal/storetest"
 )
 
@@ -251,5 +252,50 @@ func TestLineEndings(t *testing.T) {
 	var key string
 	if err := s.QueryRow(t.Context(), `SELECT string_agg(key, ' ') FROM link`).Scan(&key); err != nil || key != "GET /v1/orders" {
 		t.Error(key, err)
+	}
+}
+
+// A server of Spring Cloud Config has the settings of other programs.
+func TestSettings(t *testing.T) {
+	s := storetest.Open(t)
+	root := t.TempDir()
+	route := "spring:\n  cloud:\n    gateway:\n      routes:\n        - uri: lb://orders\n          predicates:\n            - Path=/o/**\n          filters:\n            - StripPrefix=1\n"
+	in := "config/src/main/resources/"
+	storetest.Write(t, root, map[string]string{
+		"config/pom.xml": "<a/>", "orders/pom.xml": "<a/>", "my-gateway/pom.xml": "<a/>", "a/api/pom.xml": "<a/>", "b/api/pom.xml": "<a/>",
+		"web/package.json": "{}", "web/a.js": "fetch('http://my-gateway/o/all');\n",
+		"cron/package.json": "{}", "cron/a.js": "fetch('http://orders/o/all');\n", // not through the gateway
+		"orders/Orders.java":                "import org.springframework.web.bind.annotation.*;\nclass Orders {\n  @GetMapping(\"/all\")\n  String all() { return x; }\n}\n",
+		in + "application.yml":              "a: 1\n",
+		in + "shared/my-gateway.yml":        route,
+		in + "shared/my-gateway-docker.yml": route,
+		in + "shared/orders-eu-west.yml":    "a: 1\n",
+		in + "shared/other.yml":             "a: 1\n",
+		in + "shared/api.yml":               "a: 1\n", // it is not known which one
+		in + "alone/orders.yml":             "a: 1\n",
+		"deploy/orders.yml":                 "a: 1\n",
+		"deploy/my-gateway.yml":             "a: 1\n",
+	})
+	storetest.Index(t, s, "shop", root)
+	for p, want := range map[string]string{
+		in + "application.yml": "config", in + "shared/my-gateway.yml": "my-gateway", in + "shared/my-gateway-docker.yml": "my-gateway",
+		in + "shared/orders-eu-west.yml": "orders", in + "shared/other.yml": "config", in + "shared/api.yml": "config", in + "alone/orders.yml": "config",
+		"deploy/orders.yml": "shop", "deploy/my-gateway.yml": "shop",
+	} {
+		var got string
+		if err := s.QueryRow(t.Context(), `SELECT service FROM file WHERE path = $1`, p).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q, want %q, %v", p, got, want, err)
+		}
+	}
+	g, err := query.Reader{Store: s}.Graph(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range g.Services() {
+		got = append(got, e.From+" "+e.To)
+	}
+	if want := "cron orders, my-gateway orders, web my-gateway, web orders"; strings.Join(got, ", ") != want {
+		t.Errorf("%q, want %s", got, want)
 	}
 }

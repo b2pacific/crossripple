@@ -22,10 +22,10 @@ That is a C# method, called by Go, called by Go in another service.
 
 ## How well does it work?
 
-It was measured on 12 public projects against their own deployment files ([details](docs/results.md)):
+It was measured on 14 public projects against their own deployment files ([details](docs/results.md)):
 
-- On **three projects it had never seen**, it found **6 of 19** links between services.
-- On the nine projects that led to improvements, it finds 63 of 76. That number is flattering, as the code was corrected with them.
+- On **four projects that nothing was changed for**, it finds **5 of 29** links between services.
+- On the ten projects that led to improvements, it finds 71 of 82. That number is flattering, as the code was corrected with them.
 
 So expect gaps at the start, mostly where a team has its own HTTP wrapper or keeps addresses in a configuration repository. A [rule of a few lines](docs/rules.md) closes the first kind. An empty answer means "nothing was found", not "nothing depends on it", and every link says how sure it is and why.
 
@@ -279,7 +279,7 @@ For 40 questions in everyday words, the right code was the first result 17 times
 | Clients | fetch, axios, Angular, requests, httpx, Go `net/http`, RestTemplate, WebClient, Feign, OkHttp, HttpClient, and some generated clients (Kiota, OpenAPI for TypeScript) |
 | Messages | Kafka in all six languages; RabbitMQ, JMS and SQS with Spring; by the name of the topic or queue |
 | gRPC | clients and servers in all six languages |
-| Gateways | nginx, Kong, Spring Cloud Gateway |
+| Gateways | nginx, Kong, Spring Cloud Gateway and Zuul, also with routes in the files of Spring Cloud Config |
 | Also | OpenAPI and `.proto` files |
 | Documents | PDF, Word, PowerPoint, Excel, mail, Markdown, and HTML and CSV outside of git |
 | git | messages of commits |

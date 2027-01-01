@@ -32,7 +32,7 @@ import (
 )
 
 // version changes when files have to be read again although they are the same.
-const version = "14"
+const version = "15"
 
 // Large is the size from which files are left out. They are data, or made by
 // other programs.
@@ -486,7 +486,40 @@ func findServices(repo string, paths []string) func(string) string {
 			at[path.Base(d)] = d
 		}
 	}
+	// The server of Spring Cloud Config has the settings of the others, in files
+	// such as orders.yml and orders-docker.yml. They belong to the program orders.
+	settings := func(p string) string {
+		ext := path.Ext(p)
+		if !slices.Contains([]string{".yml", ".yaml", ".properties"}, ext) || !configs.MatchString(path.Dir(p)) {
+			return ""
+		}
+		for s := strings.TrimSuffix(path.Base(p), ext); ; {
+			if at[s] != "" {
+				return s
+			}
+			i := strings.LastIndexByte(s, '-')
+			if i < 0 {
+				return ""
+			}
+			s = s[:i]
+		}
+	}
+	of := map[string]map[string]bool{}
+	for _, p := range paths {
+		if s := settings(p); s != "" {
+			d := path.Dir(p)
+			if of[d] == nil {
+				of[d] = map[string]bool{}
+			}
+			of[d][s] = true
+		}
+	}
 	return func(p string) string {
+		if len(of[path.Dir(p)]) > 1 {
+			if s := settings(p); s != "" {
+				return s
+			}
+		}
 		for d := path.Dir(p); d != "."; d = path.Dir(d) {
 			if !has[d] {
 				continue
@@ -499,6 +532,8 @@ func findServices(repo string, paths []string) func(string) string {
 		return repo
 	}
 }
+
+var configs = regexp.MustCompile(`(?i)(^|/)(resources(/|$)|[^/]*config)`)
 
 var errLarge = fmt.Errorf("it is larger than %d MB", document.Large>>20)
 
