@@ -48,4 +48,4 @@ Files can hold more than one rule, with `---` between them.
 
 Paths do not have to be plain texts. crossripple puts together texts, templates, formats, constants (also from other files of the repository), settings with a default, and small functions that only build an address. Every part that it cannot know becomes `{}`. Routers of Express, FastAPI and Flask get the path that they are mounted at, and clients the address that they are made with, also if that is in another file.
 
-gRPC, Next.js, generated clients and the configuration of gateways need more than a rule. They are in the code, in [internal/contract](../internal/contract).
+gRPC, Dubbo, Next.js, generated clients and the configuration of gateways need more than a rule. They are in the code, in [internal/contract](../internal/contract).

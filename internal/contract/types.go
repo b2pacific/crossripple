@@ -31,7 +31,7 @@ const (
 var (
 	generic  = regexp.MustCompile(`<[^<>]*>`)
 	typeHead = regexp.MustCompile(`\b(class|interface|record)\s+(\w+)([^{]*)\{`)
-	typeWord = regexp.MustCompile(`\b(?:extends|implements)\b`)
+	typeWord = regexp.MustCompile(`\b(extends|implements)\b`)
 
 	variableOf  = regexp.MustCompile(`\b([A-Z]\w*)\s*(?:<[^;(){}=]*>)?\s+(\w+)\s*[;,)=]`)
 	javaPackage = regexp.MustCompile(`(?m)^\s*package\s+([\w.]+)\s*;`)
@@ -58,32 +58,17 @@ func (rs Rules) springTypes(f *source.File) []Link {
 		if s.Kind != source.Class {
 			continue
 		}
-		text := f.Text[s.From:s.To]
-		var head []string
-		for _, m := range typeHead.FindAllStringSubmatch(text, -1) {
-			if m[2] == s.Name {
-				head = m
-				break
-			}
-		}
-		if head == nil {
+		kind, extends, implements := header(f, s)
+		if kind == "" {
 			continue
 		}
-		rest := head[3]
-		for generic.MatchString(rest) {
-			rest = generic.ReplaceAllString(rest, "")
-		}
 		var bases []string
-		rest, _, _ = strings.Cut(rest, " permits ")
-		if loc := typeWord.FindStringIndex(rest); loc != nil { // a record has its fields before
-			for b := range strings.SplitSeq(typeWord.ReplaceAllString(rest[loc[1]:], ","), ",") {
-				if _, b = cut(strings.TrimSpace(b)); b != "" {
-					bases = append(bases, b)
-				}
-			}
+		for _, b := range slices.Concat(extends, implements) {
+			_, b = cut(b)
+			bases = append(bases, b)
 		}
 		l := Link{Kind: "type", Role: IsType, Key: s.Name, Method: Interface, To: strings.Join(bases, ","), Line: s.Start, Symbol: s.Full, Rule: "spring-type"}
-		if head[1] != Interface {
+		if kind != Interface {
 			if len(bases) == 0 || len(annotated(s, []string{"RestController", "Controller"})) == 0 {
 				continue
 			}
@@ -111,6 +96,83 @@ func (rs Rules) springTypes(f *source.File) []Link {
 	return out
 }
 
+// header reads what is before the body of a class or an interface. Kind is empty if
+// it was not found.
+func header(f *source.File, s source.Symbol) (kind string, extends, implements []string) {
+	rest := ""
+	for _, m := range typeHead.FindAllStringSubmatch(f.Text[s.From:s.To], -1) {
+		if m[2] == s.Name {
+			kind, rest = m[1], m[3]
+			break
+		}
+	}
+	for generic.MatchString(rest) {
+		rest = generic.ReplaceAllString(rest, "")
+	}
+	rest, _, _ = strings.Cut(rest, " permits ")
+	all := typeWord.FindAllStringSubmatchIndex(rest, -1) // a record has its fields before
+	for i, m := range all {
+		end := len(rest)
+		if i+1 < len(all) {
+			end = all[i+1][0]
+		}
+		for b := range strings.SplitSeq(rest[m[1]:end], ",") {
+			if b = strings.TrimSpace(b); b == "" {
+				continue
+			}
+			if rest[m[2]:m[3]] == "extends" {
+				extends = append(extends, b)
+			} else {
+				implements = append(implements, b)
+			}
+		}
+	}
+	return kind, extends, implements
+}
+
+// javaNames are the names that a file in Java can use.
+type javaNames struct {
+	one     map[string]string // by the last part
+	all     []string          // packages
+	folders []string          // where a name can be that is not in one
+}
+
+func folder(pkg string) string { return strings.ReplaceAll(pkg, ".", "/") + "/" }
+
+func javaImports(f *source.File) javaNames {
+	n := javaNames{one: map[string]string{}, folders: []string{""}}
+	if m := javaPackage.FindStringSubmatch(f.Text); m != nil {
+		n.folders[0] = folder(m[1])
+	}
+	for _, m := range javaImport.FindAllStringSubmatch(f.Text, -1) {
+		if m[2] == "" {
+			_, last := cut(m[1])
+			n.one[last] = m[1]
+			continue
+		}
+		n.all = append(n.all, m[1])
+		if !library.MatchString(m[1] + ".") {
+			n.folders = append(n.folders, folder(m[1]))
+		}
+	}
+	return n
+}
+
+// files are the ones in which a type can be.
+func (n javaNames) files(name string) string {
+	if from := n.one[name]; from != "" {
+		name = from
+	}
+	if strings.Contains(name, ".") {
+		return strings.TrimSuffix(folder(name), "/") + ".java"
+	}
+	var all []string
+	for _, d := range n.folders {
+		all = append(all, d+name+".java")
+	}
+	return strings.Join(all, ",")
+}
+
 // javaVariables finds the names in a file on which something is called, and their
 // types. Key has the name of the type, To the one of the field or the variable,
 // and Path the files in which the type can be.
@@ -122,38 +184,17 @@ func javaVariables(f *source.File) []Link {
 	for _, c := range f.Calls {
 		called[strings.TrimPrefix(c.Receiver, "this.")] = true
 	}
-	folder := func(pkg string) string { return strings.ReplaceAll(pkg, ".", "/") + "/" }
-	imported := map[string]string{}
-	folders := []string{""}
-	if m := javaPackage.FindStringSubmatch(f.Text); m != nil {
-		folders[0] = folder(m[1])
-	}
-	for _, m := range javaImport.FindAllStringSubmatch(f.Text, -1) {
-		switch _, last := cut(m[1]); {
-		case m[2] == "":
-			imported[last] = m[1]
-		case !library.MatchString(m[1] + "."):
-			folders = append(folders, folder(m[1]))
-		}
-	}
+	names := javaImports(f)
 	var out []Link
 	seen := map[[2]string]bool{}
 	for _, m := range variableOf.FindAllStringSubmatch(f.Text, -1) {
 		k := [2]string{m[1], m[2]}
-		from := imported[m[1]]
+		from := names.one[m[1]]
 		if !called[m[2]] || seen[k] || library.MatchString(from) || from == "" && slices.Contains(javaLang, m[1]) {
 			continue
 		}
 		seen[k] = true
-		files := strings.TrimSuffix(folder(from), "/") + ".java"
-		if from == "" {
-			var all []string
-			for _, d := range folders {
-				all = append(all, d+m[1]+".java")
-			}
-			files = strings.Join(all, ",")
-		}
-		out = append(out, Link{Kind: "type", Role: IsType, Key: m[1], Method: Variable, Path: files, To: m[2], Rule: "java-variable"})
+		out = append(out, Link{Kind: "type", Role: IsType, Key: m[1], Method: Variable, Path: names.files(m[1]), To: m[2], Rule: "java-variable"})
 	}
 	return out
 }

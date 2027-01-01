@@ -1,5 +1,5 @@
 // Package contract finds the places where programs depend on each other: HTTP
-// endpoints, topics of messages, and gRPC methods.
+// endpoints, topics of messages, and methods of gRPC and Dubbo.
 package contract
 
 import (
@@ -13,6 +13,7 @@ const (
 	HTTP  = "http"
 	Topic = "topic"
 	GRPC  = "grpc"
+	Dubbo = "dubbo"
 )
 
 // A Role says which side a place is on. If a provider changes, its users can
@@ -208,7 +209,10 @@ func Match(use, provider Link) (sure float64, why string) {
 	if use.Kind != provider.Kind {
 		return 0, ""
 	}
-	if use.Kind == GRPC {
+	if RPC(use.Kind) {
+		if use.Kind == Dubbo && !sameFile(use.Path, provider.Path) {
+			return 0, "" // another interface with the same name
+		}
 		// A provider can be known as a whole only.
 		service, _, _ := strings.Cut(use.Key, "/")
 		if use.Key == provider.Key || provider.Key == service+"/*" || use.Key == service+"/*" && strings.HasPrefix(provider.Key, service+"/") {

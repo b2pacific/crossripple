@@ -113,7 +113,7 @@ func readState(ctx context.Context, s *store.Store, repo string) (*state, error)
 	}
 	rows, err = s.Query(ctx, `SELECT f.service, l.kind, l.key, h.path, s.full_name, s.start_line FROM link l
 		JOIN file f ON f.id = l.file_id JOIN repo r ON r.id = l.repo_id JOIN symbol s ON s.id = l.symbol_id JOIN file h ON h.id = s.file_id
-		WHERE r.name = $1 AND l.role = 'provides' AND l.kind <> 'grpc' AND NOT f.test ORDER BY l.id`, repo)
+		WHERE r.name = $1 AND l.role = 'provides' AND l.kind NOT IN ('grpc', 'dubbo') AND NOT f.test ORDER BY l.id`, repo)
 	if err != nil {
 		return nil, err
 	}
