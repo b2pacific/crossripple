@@ -306,6 +306,16 @@ func TestSpec(t *testing.T) {
 			"7 routes ANY /shop/orders @orders\n12 routes ANY /u @users ->/api/v1\n17 routes ANY /red @red ->/blue\n22 routes ANY /docs @docs ->/docs"},
 		"zuul": {"a.yml", "zuul:\n  routes:\n    orders: /o/**\n    users:\n      stripPrefix: false\n    pay:\n      path: /pay/**\n      url: http://Payment:5000/api\n    legacy:\n      path: /**\n      serviceId: old\n",
 			"3 routes ANY /o @orders\n5 routes ANY /users @users ->/users\n7 routes ANY /pay @payment ->/api\n10 routes ANY / @old"},
+		"zuul with other names": {"a.yml", "zuul:\n  routes:\n    a:\n      path: /a/**\n      service-id: orders\n      strip-prefix: false\n    b:\n      url: ${B_URL:http://users:80/v1}\n",
+			"4 routes ANY /a @orders ->/a\n8 routes ANY /b @users ->/v1"},
+		"spring in properties": {"application.properties", "# spring.cloud.gateway.routes[9].uri=lb://no\nserver.port=80\nspring.cloud.gateway.routes[10].uri = lb://last\nspring.cloud.gateway.routes[10].predicates=Path=/last/**, Method=GET\n" +
+			"spring.cloud.gateway.routes[0].id=a\nspring.cloud.gateway.routes[0].uri: ${ORDERS:lb://orders}\nspring.cloud.gateway.routes[0].predicates[0]=Path=/shop/orders/**,\\\n   /old/**\nspring.cloud.gateway.routes[0].filters[0]=StripPrefix=1\n" +
+			"spring.cloud.gateway.routes[1].uri=http\\://users:80\r\nspring.cloud.gateway.routes[1].predicates[0]=Path=/u/**\r\nspring.cloud.gateway.routes[1].filters[0]=RewritePath=/u/(?<rest>.*), /api/$\\{rest}\r\n" +
+			"#---\nspring.cloud.gateway.server.webflux.routes[0].uri=lb://pay\nspring.cloud.gateway.server.webflux.routes[0].predicates[0]=Path=/pay/**\n",
+			"7 routes ANY /shop/orders @orders ->/orders\n7 routes ANY /old @orders\n11 routes ANY /u @users ->/api\n4 routes ANY /last @last ->/last\n15 routes ANY /pay @pay ->/pay"},
+		"zuul in properties": {"api-gateway.properties", "zuul.prefix=/api\nzuul.routes.orders=/o/**\nzuul.routes.user-service.path=/u/**\nzuul.routes.user-service.service-id=users\nzuul.routes.user-service.stripPrefix=false\nzuul.host.connect-timeout-millis=1\n",
+			"2 routes ANY /api/o @orders\n3 routes ANY /api/u @users ->/u"},
+		"no routes in properties": {"a.properties", "zuul.\nzuul.routes\nzuul.routes[x=1\nspring.cloud.gateway.routes=x\nzuul.routes.a[0]=1\n=\n\\", ""},
 		"zuul, all below a prefix": {"a.yml", "zuul:\n  prefix: /api\n  routes:\n    orders:\n      path: /o/**\n      stripPrefix: false\n---\nzuul:\n  prefix: /api\n  stripPrefix: false\n  routes:\n    users: /u/**\n",
 			"5 routes ANY /api/o @orders ->/o\n12 routes ANY /api/u @users ->/api"},
 		"other": {"a.yaml", "a: 1", ""},
@@ -416,4 +426,9 @@ class A {
 	if got := links(rules.Extract(f, Consts{})); got != want {
 		t.Errorf("%s\nwant\n%s", got, want)
 	}
+}
+
+func FuzzProperties(f *testing.F) {
+	f.Add("zuul.routes.a=/a/**\nspring.cloud.gateway.routes[0].uri=lb://a\\\n b\n#---\n")
+	f.Fuzz(func(_ *testing.T, text string) { Spec("application.properties", text) })
 }

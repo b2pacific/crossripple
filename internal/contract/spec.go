@@ -39,9 +39,7 @@ func Names(path, text string) []string {
 	}
 	var out []string
 	add := func(s string) {
-		if m := nameDefault.FindStringSubmatch(s); m != nil {
-			s = m[1]
-		}
+		s = usual(s)
 		if name.MatchString(s) && !slices.Contains(out, s) {
 			out = append(out, s)
 		}
@@ -81,6 +79,9 @@ func spec(path, text string) []Link {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".proto":
 		return Proto(text)
+	case ".properties":
+		docs := properties(text)
+		return append(springGateway(docs), zuul(docs)...)
 	case ".yaml", ".yml", ".json":
 	default:
 		return nil
@@ -91,9 +92,9 @@ func spec(path, text string) []Link {
 	case strings.Contains(text, "services:") && strings.Contains(text, "routes:") && strings.Contains(text, "_format_version"):
 		return kong(text)
 	case strings.Contains(text, "gateway:") && strings.Contains(text, "predicates:"):
-		return springGateway(text)
+		return springGateway(documents(text))
 	case strings.Contains(text, "zuul:") && strings.Contains(text, "routes:"):
-		return zuul(text)
+		return zuul(documents(text))
 	}
 	return nil
 }
@@ -185,8 +186,16 @@ func kong(text string) []Link {
 	return out
 }
 
+// usual is the value of a setting that has a default, as in ${ORDERS:http://orders}.
+func usual(s string) string {
+	if m := nameDefault.FindStringSubmatch(s); m != nil {
+		return m[1]
+	}
+	return s
+}
+
 // springGateway reads the routes of Spring Cloud Gateway.
-func springGateway(text string) []Link {
+func springGateway(docs []*yaml.Node) []Link {
 	type routes []struct {
 		URI        string      `yaml:"uri"`
 		Predicates []yaml.Node `yaml:"predicates"`
@@ -204,8 +213,7 @@ func springGateway(text string) []Link {
 		} `yaml:"server"`
 	}
 	var out []Link
-	// One file can have more documents, one for each profile.
-	for d := yaml.NewDecoder(strings.NewReader(text)); ; {
+	for _, d := range docs {
 		var doc struct {
 			Spring struct {
 				Cloud struct {
@@ -214,11 +222,11 @@ func springGateway(text string) []Link {
 			} `yaml:"spring"`
 		}
 		if d.Decode(&doc) != nil {
-			return out
+			continue
 		}
 		g := doc.Spring.Cloud.Gateway
 		for _, r := range slices.Concat(g.Routes, g.Server.Flux.Routes, g.Server.MVC.Routes) {
-			_, host, _ := strings.Cut(r.URI, "://")
+			_, host, _ := strings.Cut(usual(r.URI), "://")
 			host, _, _ = strings.Cut(host, "/")
 			host, _, _ = strings.Cut(host, ":")
 			strip, from, to := 0, "", ""
@@ -254,6 +262,7 @@ func springGateway(text string) []Link {
 			}
 		}
 	}
+	return out
 }
 
 // rewritePath is for the usual form, where only the beginning of a path changes:
@@ -262,35 +271,39 @@ var rewritePath = regexp.MustCompile(`^RewritePath=\^?(/[\w/.-]*?)(?:/\??)?\(\?<
 
 // zuul reads the routes of Zuul. What it learns from a registry while it runs is
 // in no file.
-func zuul(text string) []Link {
+func zuul(docs []*yaml.Node) []Link {
 	var out []Link
-	for d := yaml.NewDecoder(strings.NewReader(text)); ; {
+	for _, d := range docs {
 		var doc struct {
 			Zuul struct {
 				Prefix string               `yaml:"prefix"`
 				Strip  *bool                `yaml:"stripPrefix"`
+				Strip2 *bool                `yaml:"strip-prefix"`
 				Routes map[string]yaml.Node `yaml:"routes"`
 			} `yaml:"zuul"`
 		}
 		if d.Decode(&doc) != nil {
-			slices.SortFunc(out, func(a, b Link) int { return a.Line - b.Line })
-			return out
+			continue
 		}
 		z := doc.Zuul
+		z.Strip = cmp.Or(z.Strip, z.Strip2)
 		for name, n := range z.Routes {
 			r := struct {
-				Path    string `yaml:"path"`
-				Service string `yaml:"serviceId"`
-				URL     string `yaml:"url"`
-				Strip   *bool  `yaml:"stripPrefix"`
+				Path     string `yaml:"path"`
+				Service  string `yaml:"serviceId"`
+				Service2 string `yaml:"service-id"`
+				URL      string `yaml:"url"`
+				Strip    *bool  `yaml:"stripPrefix"`
+				Strip2   *bool  `yaml:"strip-prefix"`
 			}{}
 			if n.Kind == yaml.ScalarNode { // orders: /orders/**
 				r.Path = n.Value
 			} else if n.Decode(&r) != nil {
 				continue
 			}
-			host, base := cmp.Or(r.Service, name), ""
-			if _, rest, ok := strings.Cut(r.URL, "://"); ok {
+			r.Strip = cmp.Or(r.Strip, r.Strip2)
+			host, base := usual(cmp.Or(r.Service, r.Service2, name)), ""
+			if _, rest, ok := strings.Cut(usual(r.URL), "://"); ok {
 				host, base, _ = strings.Cut(rest, "/")
 				host, _, _ = strings.Cut(host, ":")
 			}
@@ -318,6 +331,8 @@ func zuul(text string) []Link {
 			out = append(out, l)
 		}
 	}
+	slices.SortFunc(out, func(a, b Link) int { return a.Line - b.Line })
+	return out
 }
 
 var (
