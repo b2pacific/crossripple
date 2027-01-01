@@ -219,3 +219,46 @@ func TestGoesOn(t *testing.T) {
 		}
 	}
 }
+
+// A page that GitHub does not know any more must not stop all runs after it.
+func TestLostPage(t *testing.T) {
+	for _, code := range []int{404, 410, 422} {
+		limit, known := true, "old"
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Date", "Tue, 06 Jan 2026 12:00:00 GMT")
+			after := r.URL.Query().Get("after")
+			next := ""
+			switch {
+			case r.URL.Path != "/repos/a/b/issues" || r.URL.Query().Has("since"):
+				fmt.Fprint(w, "[]")
+				return
+			case after == "":
+				next = known
+			case after == "last" && limit:
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.WriteHeader(403)
+				return
+			case after == known:
+				next = "last"
+			case after != "last":
+				w.WriteHeader(code)
+				return
+			}
+			if next != "" {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/a/b/issues?after=%s>; rel="next"`, srv.URL, next))
+			}
+			n := map[string]int{"": 1, known: 2, "last": 3}[after]
+			fmt.Fprintf(w, `[{"number":%d,"title":"Faster","state":"open"}]`, n)
+		}))
+		c := &Client{URL: srv.URL, Dir: t.TempDir()}
+		if _, _, err := c.Sync(t.Context(), "a/b", false); err == nil {
+			t.Error(code, "the limit is no error")
+		}
+		limit, known = false, "new"
+		if _, threads, err := c.Sync(t.Context(), "a/b", false); err != nil || len(threads) != 3 {
+			t.Error(code, len(threads), err)
+		}
+		srv.Close()
+	}
+}

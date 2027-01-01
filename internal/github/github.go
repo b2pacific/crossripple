@@ -207,6 +207,9 @@ func (c *Client) update(ctx context.Context, st *state, repo string) error {
 	return err
 }
 
+// refused is an answer that stays the same if the request is sent again.
+type refused struct{ error }
+
 // all reads a list from its place to its end. The oldest come first: what is new
 // then comes at the end, and nothing moves to a page that was read already. With
 // an error, it gives what came until then, and the next call goes on from there.
@@ -229,6 +232,10 @@ func all[T any](ctx context.Context, c *Client, repo, list string, at *place) (o
 	for next != "" {
 		var part []T
 		h, err := c.get(ctx, http.MethodGet, next, nil, &part)
+		if on && next == at.Page && errors.As(err, new(refused)) {
+			*at = place{Since: at.Since} // GitHub does not know this page any more
+			return all[T](ctx, c, repo, list, at)
+		}
 		if err != nil {
 			return out, fmt.Errorf("%s of %s: %w", list, repo, err)
 		}
@@ -323,6 +330,12 @@ func (c *Client) once(ctx context.Context, method, address string, body []byte, 
 		err = errors.New("it was not found; if it is private, set GITHUB_TOKEN or log in with gh")
 	case res.StatusCode == http.StatusNotFound:
 		err = errors.New("it was not found, or the token may not see it")
+	}
+	if limited := h.Get("X-RateLimit-Remaining") == "0" || h.Get("Retry-After") != ""; !limited {
+		switch res.StatusCode {
+		case http.StatusNotFound, http.StatusGone, http.StatusUnprocessableEntity:
+			err = refused{err}
+		}
 	}
 	return nil, res.StatusCode, err
 }
