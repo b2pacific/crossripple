@@ -271,7 +271,7 @@ func (g *Graph) join() {
 			continue
 		}
 		h := plain(u.Host)
-		if u.Rule == contract.Address && h != "" && !known(h) {
+		if contract.IsAddress(u.Rule) && h != "" && !known(h) {
 			continue
 		}
 		if h != "" && h != "localhost" && !known(h) && strings.Contains(u.Host, ".") {
@@ -365,7 +365,7 @@ func (g *Graph) join() {
 				found[i].Why += fmt.Sprintf(", but %d services have it", len(who))
 			}
 		}
-		if len(found) == 0 && u.Rule != contract.Address {
+		if len(found) == 0 && !contract.IsAddress(u.Rule) {
 			g.Lost = append(g.Lost, u) // also with a public address, as it can be our own
 		}
 		for _, m := range found {
@@ -404,7 +404,7 @@ func (g *Graph) Declared(repo string) []Match {
 		var own, others []Match
 		copied := false
 		for _, l := range g.Links {
-			if l.Repo == repo && !l.Test && l.Role == string(contract.Uses) && l.Rule != contract.Address {
+			if l.Repo == repo && !l.Test && l.Role == string(contract.Uses) && !contract.IsAddress(l.Rule) {
 				sure, _ := contract.Match(l.c, d.c)
 				copied = copied || sure >= 0.9
 			}

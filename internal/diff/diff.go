@@ -162,7 +162,7 @@ func read(root, path string) []byte {
 	if err != nil {
 		return nil // a new file
 	}
-	return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) // as the index reads it
+	return bytes.ReplaceAll(source.Decode(b), []byte("\r\n"), []byte("\n")) // as the index reads it
 }
 
 // changed lists the functions that a file had before and that are different now.

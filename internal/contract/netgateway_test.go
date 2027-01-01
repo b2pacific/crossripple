@@ -31,6 +31,7 @@ func TestNetGateways(t *testing.T) {
 		"two of them":      {ocelot(`"UpstreamPathTemplate": "/o", "DownstreamPathTemplate": "/o", "DownstreamHostAndPorts": [{"Host": "localhost", "Port": 1}, {"Host": "localhost", "Port": 2}, {"Host": "localhost", "Port": 1}]`), "2 routes ANY /o @localhost:1 ->/o\n2 routes ANY /o @localhost:2 ->/o"},
 		"old name":         {"{\"ReRoutes\": [{\"UpstreamPathTemplate\": \"/o\", \"DownstreamPathTemplate\": \"/p\", " + at + "}]}", "1 routes ANY /o @orders ->/p"},
 		"wrong":            {`{"Routes": {"DownstreamPathTemplate": [1]}, "ReRoutes": 1}`, ""},
+		"another section":  {`{"Gate": {"Yarp": {"routes": {"r": {"clusterId": "a", "match": {"path": "/o"}}}, "clusters": {"a": {"destinations": {"d": {"address": "http://orders"}}}}}}}`, "1 routes ANY /o @orders ->/o"},
 		"wrong YARP":       {`{"ReverseProxy": [{"Routes": 1}]}`, ""},
 		"no JSON":          {`{"ReverseProxy": [`, ""},
 	} {
@@ -107,5 +108,6 @@ func FuzzNetSettings(f *testing.F) {
 	f.Fuzz(func(_ *testing.T, text string) {
 		netSettings("appsettings.json", text)
 		netSettings("launchSettings.json", text)
+		appAddresses("appsettings.json", text)
 	})
 }
